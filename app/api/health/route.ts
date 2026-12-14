@@ -1,0 +1,50 @@
+import * as alp from "@/lib/alpaca";
+import { aiConfigured, geminiModels } from "@/lib/ai";
+import { imapLogin, mailConfigured } from "@/lib/mail";
+import { db, json, scrub } from "@/lib/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+// A 10-second check: database, clock, broker (paper), mailbox, AI. No secrets, no addresses.
+export async function GET() {
+  const out: Record<string, unknown> = { app: "Anchorline Pilot", time: new Date().toISOString() };
+  let ok = true;
+  try {
+    const d = await db();
+    out.database = "connected";
+    const [kv] = await d.q(`select at, v from kv where k = 'last_tick'`);
+    const age = kv ? Math.round((Date.now() - new Date(kv.at).getTime()) / 1000) : null;
+    out.clock = { last_tick_seconds_ago: age, healthy: age !== null && age < 240 };
+    if (!(out.clock as any).healthy) ok = false;
+    const [q] = await d.q(`select count(*) filter (where status in ('queued','sending'))::int queued, count(*) filter (where status='failed')::int failed, count(*) filter (where status='sent')::int sent from outbox`);
+    out.outbox = q;
+  } catch (e) {
+    ok = false;
+    out.database = "error";
+    out.database_error = scrub(e);
+  }
+  try {
+    alp.assertPaperKey();
+    const [a, c] = await Promise.all([alp.account(), alp.clock()]);
+    out.broker = { status: "connected (PAPER)", endpoint: alp.ALPACA_TRADING, account: `${a.account_number.slice(0, 4)}…`, market_open: c.is_open, next_open: c.next_open };
+  } catch (e) {
+    ok = false;
+    out.broker = { status: "error", error: scrub(e) };
+  }
+  if (mailConfigured()) {
+    try {
+      await imapLogin();
+      out.email = "connected (IMAP + SMTP app password)";
+    } catch (e) {
+      ok = false;
+      out.email = { status: "error", error: scrub(e) };
+    }
+  } else {
+    ok = false;
+    out.email = "not configured";
+  }
+  out.ai = aiConfigured() ? `Gemini (${geminiModels()[0]} first) with rules-only fallback` : "rules-only";
+  return json({ ok, ...out }, ok ? 200 : 503);
+}
