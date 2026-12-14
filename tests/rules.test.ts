@@ -20,7 +20,7 @@ describe("entry: 10% cap and sizing", () => {
   it("buys a clean signal at the target size", () => {
     const d = decideEntry(base);
     expect(d.ok).toBe(true);
-    expect(d.notional).toBe(6000);
+    expect(d.notional).toBe(5000);
   });
   it("never sizes past the cap even if the target is set high", () => {
     const d = decideEntry({ ...base, rules: { ...DEFAULT_RULES, target_position_pct: 10 } });
@@ -63,8 +63,8 @@ describe("entry: quality gate", () => {
     expect(failed({ ...base, minutesToClose: 20 })).toContain("Entry window");
   });
   it("caps and brakes", () => {
-    expect(failed({ ...base, openPositions: 10 })).toContain("Open positions cap");
-    expect(failed({ ...base, entriesToday: 6 })).toContain("Daily trade pacing");
+    expect(failed({ ...base, openPositions: 15 })).toContain("Open positions cap");
+    expect(failed({ ...base, entriesToday: 8 })).toContain("Daily trade pacing");
     expect(failed({ ...base, equity: 96_000, dayStartEquity: 100_000, cash: 96_000 })).toContain("Daily loss brake");
   });
   it("blocked ticker / sector / allow-list", () => {
@@ -111,9 +111,9 @@ describe("source trust learning", () => {
 
 describe("emailed rule changes: hard rails win", () => {
   it("applies a stricter cap", () => {
-    const { next, refused } = mergeRules(DEFAULT_RULES, { max_position_pct: 5 });
-    expect(next.max_position_pct).toBe(5);
-    expect(next.target_position_pct).toBe(5); // target pulled under the new cap
+    const { next, refused } = mergeRules(DEFAULT_RULES, { max_position_pct: 4 });
+    expect(next.max_position_pct).toBe(4);
+    expect(next.target_position_pct).toBe(4); // target pulled under the new cap
     expect(refused.map((r) => r.param)).toContain("target_position_pct");
   });
   it("refuses to loosen past 10% / 3 days / 5% cash", () => {

@@ -13,7 +13,7 @@ export interface Db {
 }
 
 export const SCHEMA = `
-create table if not exists stories (
+create table if not exists al_stories (
   id text primary key,
   source text not null,
   headline text not null,
@@ -25,11 +25,11 @@ create table if not exists stories (
   status text not null default 'new',
   note text
 );
-create index if not exists stories_status on stories(status, published_at);
+create index if not exists al_stories_status on al_stories(status, published_at);
 
-create table if not exists signals (
+create table if not exists al_signals (
   id uuid primary key default gen_random_uuid(),
-  story_id text not null references stories(id),
+  story_id text not null references al_stories(id),
   ticker text not null,
   event_type text not null,
   direction text not null,
@@ -46,12 +46,12 @@ create table if not exists signals (
   decision text,
   unique (story_id, ticker)
 );
-create index if not exists signals_status on signals(status, created_at);
+create index if not exists al_signals_status on al_signals(status, created_at);
 
-create table if not exists trades (
+create table if not exists al_trades (
   id uuid primary key default gen_random_uuid(),
-  signal_id uuid references signals(id),
-  story_id text references stories(id),
+  signal_id uuid references al_signals(id),
+  story_id text references al_stories(id),
   ticker text not null,
   source text not null,
   headline text not null,
@@ -84,10 +84,10 @@ create table if not exists trades (
   learned boolean not null default false,
   created_at timestamptz not null default now()
 );
-create index if not exists trades_status on trades(status);
-create unique index if not exists trades_one_live_per_ticker on trades(ticker) where status in ('pending','open','closing');
+create index if not exists al_trades_status on al_trades(status);
+create unique index if not exists al_trades_one_live_per_ticker on al_trades(ticker) where status in ('pending','open','closing');
 
-create table if not exists rules (
+create table if not exists al_rules (
   version serial primary key,
   params jsonb not null,
   created_at timestamptz not null default now(),
@@ -97,7 +97,7 @@ create table if not exists rules (
   refused jsonb not null default '[]'
 );
 
-create table if not exists inbound (
+create table if not exists al_inbound (
   message_id text primary key,
   uid bigint,
   received_at timestamptz,
@@ -108,10 +108,12 @@ create table if not exists inbound (
   parsed jsonb,
   rules_version integer,
   note text,
+  folder text,
   processed_at timestamptz not null default now()
 );
+alter table al_inbound add column if not exists folder text;
 
-create table if not exists outbox (
+create table if not exists al_outbox (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
   kind text not null,
@@ -128,9 +130,9 @@ create table if not exists outbox (
   last_error text,
   message_id text
 );
-create index if not exists outbox_queue on outbox(status, next_attempt_at);
+create index if not exists al_outbox_queue on al_outbox(status, next_attempt_at);
 
-create table if not exists source_trust (
+create table if not exists al_source_trust (
   source text primary key,
   label text not null,
   alpha numeric not null default 2,
@@ -142,7 +144,7 @@ create table if not exists source_trust (
   updated_at timestamptz not null default now()
 );
 
-create table if not exists trust_history (
+create table if not exists al_trust_history (
   id bigserial primary key,
   at timestamptz not null default now(),
   source text not null,
@@ -154,7 +156,7 @@ create table if not exists trust_history (
   weight_after numeric
 );
 
-create table if not exists llm_calls (
+create table if not exists al_llm_calls (
   id bigserial primary key,
   at timestamptz not null default now(),
   purpose text not null,
@@ -166,9 +168,9 @@ create table if not exists llm_calls (
   ms integer,
   error text
 );
-create index if not exists llm_calls_at on llm_calls(at);
+create index if not exists al_llm_calls_at on al_llm_calls(at);
 
-create table if not exists snapshots (
+create table if not exists al_snapshots (
   at timestamptz primary key,
   equity numeric not null,
   cash numeric not null,
@@ -176,7 +178,7 @@ create table if not exists snapshots (
   open_positions integer not null
 );
 
-create table if not exists families (
+create table if not exists al_families (
   id integer primary key,
   name text not null,
   contact text not null,
@@ -184,7 +186,7 @@ create table if not exists families (
   city text not null default 'Coimbatore'
 );
 
-create table if not exists events (
+create table if not exists al_events (
   id bigserial primary key,
   at timestamptz not null default now(),
   type text not null,
@@ -193,15 +195,15 @@ create table if not exists events (
   message text not null,
   detail jsonb not null default '{}'
 );
-create index if not exists events_at on events(at);
+create index if not exists al_events_at on al_events(at);
 
-create table if not exists leases (
+create table if not exists al_leases (
   name text primary key,
   holder text,
   until timestamptz not null default now()
 );
 
-create table if not exists kv (
+create table if not exists al_kv (
   k text primary key,
   v jsonb not null,
   at timestamptz not null default now()

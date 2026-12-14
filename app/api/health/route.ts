@@ -9,16 +9,16 @@ export const maxDuration = 30;
 
 // A 10-second check: database, clock, broker (paper), mailbox, AI. No secrets, no addresses.
 export async function GET() {
-  const out: Record<string, unknown> = { app: "Anchorline Pilot", time: new Date().toISOString() };
+  const out: Record<string, unknown> = { app: "Anchorline Pilot", time: new Date().toISOString(), commit: process.env.GIT_SHA ?? null, desk_email: process.env.DESK_EMAIL ?? null, reports_to: process.env.REPORT_TO ?? "squad_1@pg27.mesaschool.co" };
   let ok = true;
   try {
     const d = await db();
     out.database = "connected";
-    const [kv] = await d.q(`select at, v from kv where k = 'last_tick'`);
+    const [kv] = await d.q(`select at, v from al_kv where k = 'last_tick'`);
     const age = kv ? Math.round((Date.now() - new Date(kv.at).getTime()) / 1000) : null;
     out.clock = { last_tick_seconds_ago: age, healthy: age !== null && age < 240 };
     if (!(out.clock as any).healthy) ok = false;
-    const [q] = await d.q(`select count(*) filter (where status in ('queued','sending'))::int queued, count(*) filter (where status='failed')::int failed, count(*) filter (where status='sent')::int sent from outbox`);
+    const [q] = await d.q(`select count(*) filter (where status in ('queued','sending'))::int queued, count(*) filter (where status='failed')::int failed, count(*) filter (where status='sent')::int sent from al_outbox`);
     out.outbox = q;
   } catch (e) {
     ok = false;

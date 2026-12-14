@@ -29,7 +29,7 @@ export type AiResult = { ok: boolean; json: any; model: string; error?: string; 
 async function logCall(db: Db | null, purpose: string, r: AiResult) {
   if (!db) return;
   await db
-    .q(`insert into llm_calls (purpose, model, input_tokens, output_tokens, cost_usd, ok, ms, error) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
+    .q(`insert into al_llm_calls (purpose, model, input_tokens, output_tokens, cost_usd, ok, ms, error) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [
       purpose, r.model, r.inTok, r.outTok, costUsd(r.model, r.inTok, r.outTok), r.ok, r.ms, r.error?.slice(0, 300) ?? null,
     ])
     .catch(() => {});

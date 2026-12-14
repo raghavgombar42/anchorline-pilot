@@ -16,7 +16,9 @@ export async function sendMail(m: MailOut): Promise<{ messageId: string }> {
   const t = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: deskEmail(), pass: appPassword() }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
   try {
     const info = await t.sendMail({
-      from: `"Anchorline Pilot" <${deskEmail()}>`,
+      from: { name: "Anchorline Pilot", address: deskEmail() },
+      replyTo: deskEmail(),
+      envelope: { from: deskEmail(), to: m.to },
       to: m.to,
       subject: m.subject,
       text: m.text,
@@ -30,37 +32,58 @@ export async function sendMail(m: MailOut): Promise<{ messageId: string }> {
   }
 }
 
-export type MailIn = { uid: number; messageId: string; from: string; fromName: string; subject: string; date: string; text: string; auth: string };
+export type MailIn = { uid: number; folder: string; messageId: string; from: string; fromName: string; subject: string; date: string; text: string; auth: string };
 
-/** Unread mail in the inbox from the last few days. Messages are NOT marked read here: the caller does that after recording them. */
-export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
+const imap = async () => {
   const { ImapFlow } = await import("imapflow");
+  return new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, socketTimeout: 25_000 });
+};
+
+/** Gmail's spam folder, found by its IMAP special-use flag (its name is localised). */
+async function spamFolder(client: any): Promise<string | null> {
+  const list = await client.list();
+  const j = list.find((b: any) => b.specialUse === "\\Junk") ?? list.find((b: any) => /\/(spam|junk)$/i.test(b.path));
+  return j?.path ?? null;
+}
+
+/**
+ * Unread mail from the last few days in the INBOX **and the Spam folder**. Mid-term lesson: Gmail filed
+ * 7 of 13 automated test emails in Spam although SPF/DKIM/DMARC passed, and a build that read only the
+ * inbox never saw them. Messages are NOT marked read here: the caller does that after recording them.
+ */
+export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
   const { simpleParser } = await import("mailparser");
-  const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, socketTimeout: 25_000 });
+  const client = await imap();
   await client.connect();
   const out: MailIn[] = [];
   try {
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      const uids = (await client.search({ seen: false, since: new Date(Date.now() - sinceDays * 86400_000) }, { uid: true })) || [];
-      for (const uid of uids.slice(-max)) {
-        const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
-        if (!msg || !msg.source) continue;
-        const p = await simpleParser(msg.source);
-        const from = p.from?.value?.[0];
-        out.push({
-          uid,
-          messageId: p.messageId ?? `uid-${uid}@desk`,
-          from: normEmail(from?.address ?? ""),
-          fromName: from?.name ?? "",
-          subject: p.subject ?? "",
-          date: (p.date ?? new Date()).toISOString(),
-          text: (p.text ?? String(p.html ?? "").replace(/<[^>]+>/g, " ")).slice(0, 8000),
-          auth: String(p.headers.get("authentication-results") ?? "").slice(0, 600),
-        });
+    const folders = ["INBOX"];
+    const spam = await spamFolder(client).catch(() => null);
+    if (spam) folders.push(spam);
+    for (const folder of folders) {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const uids = (await client.search({ seen: false, since: new Date(Date.now() - sinceDays * 86400_000) }, { uid: true })) || [];
+        for (const uid of uids.slice(-max)) {
+          const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
+          if (!msg || !msg.source) continue;
+          const p = await simpleParser(msg.source);
+          const from = p.from?.value?.[0];
+          out.push({
+            uid,
+            folder,
+            messageId: p.messageId ?? `uid-${folder}-${uid}@desk`,
+            from: normEmail(from?.address ?? ""),
+            fromName: from?.name ?? "",
+            subject: p.subject ?? "",
+            date: (p.date ?? new Date()).toISOString(),
+            text: (p.text ?? String(p.html ?? "").replace(/<[^>]+>/g, " ")).slice(0, 8000),
+            auth: String(p.headers.get("authentication-results") ?? "").slice(0, 600),
+          });
+        }
+      } finally {
+        lock.release();
       }
-    } finally {
-      lock.release();
     }
   } finally {
     await client.logout().catch(() => {});
@@ -68,17 +91,23 @@ export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
   return out;
 }
 
-export async function markSeen(uids: number[]): Promise<void> {
-  if (!uids.length) return;
-  const { ImapFlow } = await import("imapflow");
-  const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, socketTimeout: 25_000 });
+/** Mark handled mail as read; move Karthik's mail that Gmail put in Spam back to the inbox (and teach Gmail it isn't spam). */
+export async function finishMail(items: { folder: string; uid: number; rescue?: boolean }[]): Promise<void> {
+  if (!items.length) return;
+  const client = await imap();
   await client.connect();
   try {
-    const lock = await client.getMailboxLock("INBOX");
-    try {
-      await client.messageFlagsAdd(uids.join(","), ["\\Seen"], { uid: true });
-    } finally {
-      lock.release();
+    const byFolder = new Map<string, typeof items>();
+    for (const i of items) byFolder.set(i.folder, [...(byFolder.get(i.folder) ?? []), i]);
+    for (const [folder, list] of byFolder) {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        await client.messageFlagsAdd(list.map((i) => i.uid).join(","), ["\\Seen"], { uid: true });
+        const rescue = list.filter((i) => i.rescue && folder !== "INBOX");
+        if (rescue.length) await client.messageMove(rescue.map((i) => i.uid).join(","), "INBOX", { uid: true });
+      } finally {
+        lock.release();
+      }
     }
   } finally {
     await client.logout().catch(() => {});
@@ -87,8 +116,7 @@ export async function markSeen(uids: number[]): Promise<void> {
 
 /** Cheap login check for /api/health. */
 export async function imapLogin(): Promise<void> {
-  const { ImapFlow } = await import("imapflow");
-  const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, socketTimeout: 15_000 });
+  const client = await imap();
   await client.connect();
   await client.logout().catch(() => {});
 }

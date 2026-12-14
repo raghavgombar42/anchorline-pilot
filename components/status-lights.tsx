@@ -10,7 +10,7 @@ export async function StatusLights() {
   const lights: Light[] = [];
   try {
     const d = await db();
-    const [t] = await d.q(`select v, at from kv where k='last_tick'`);
+    const [t] = await d.q(`select v, at from al_kv where k='last_tick'`);
     const v = t ? (typeof t.v === "string" ? JSON.parse(t.v) : t.v) : null;
     const age = t ? Math.round((Date.now() - new Date(t.at).getTime()) / 1000) : null;
     lights.push({ label: "Clock", ok: age === null ? null : age < 240, detail: age === null ? "No tick yet" : `Last tick ${age < 90 ? `${age}s` : `${Math.round(age / 60)} min`} ago` });
@@ -19,7 +19,7 @@ export async function StatusLights() {
     lights.push({ label: "Alpaca (paper)", ok: !alpacaConfigured() ? null : v ? !brokerErr : null, detail: !alpacaConfigured() ? "Keys not set" : brokerErr ?? (v?.market?.open ? "Connected · market open" : "Connected · market closed") });
     const mailErr = err("inbox") ?? err("outbox");
     lights.push({ label: "Email", ok: !mailConfigured() ? null : v ? !mailErr : null, detail: !mailConfigured() ? "Mailbox not set" : mailErr ?? "Inbox read and outbox sent on the last tick" });
-    const [ai] = await d.q(`select ok, model, at from llm_calls order by at desc limit 1`);
+    const [ai] = await d.q(`select ok, model, at from al_llm_calls order by at desc limit 1`);
     lights.push({ label: "AI reader", ok: !aiConfigured() ? null : ai ? !!ai.ok : true, detail: !aiConfigured() ? "Rules-only" : ai ? `${ai.ok ? "Last call OK" : "Last call failed (fallback in use)"} · ${ai.model}` : "Ready" });
   } catch {
     lights.push({ label: "Database", ok: false, detail: "Not reachable" });

@@ -38,10 +38,10 @@ export type Rules = {
 
 export const DEFAULT_RULES: Rules = {
   max_position_pct: 10,
-  target_position_pct: 6,
+  target_position_pct: 5,
   min_cash_pct: 20,
-  max_open_positions: 10,
-  max_new_trades_per_day: 6,
+  max_open_positions: 15,
+  max_new_trades_per_day: 8,
   stop_loss_pct: 3,
   take_profit_pct: 5,
   max_hold_trading_days: 3,

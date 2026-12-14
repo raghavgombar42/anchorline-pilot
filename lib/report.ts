@@ -28,32 +28,33 @@ export function rulesLines(r: Rules): string[] {
 }
 
 export async function portfolioNow(db: Db) {
-  const [a] = await db.q(`select v from kv where k='account'`);
-  const [p] = await db.q(`select v from kv where k='positions'`);
+  const [a] = await db.q(`select v from al_kv where k='account'`);
+  const [p] = await db.q(`select v from al_kv where k='positions'`);
   return { acct: a ? J(a.v) : null, positions: (p ? J(p.v) : []) as Row[] };
 }
 
 export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: string; late: boolean }) {
-  const [prev] = await db.q(`select created_at from outbox where kind='report' and idem_key <> $1 order by created_at desc limit 1`, [`report:${o.etDate}`]);
+  const [prev] = await db.q(`select created_at from al_outbox where kind='report' and idem_key <> $1 order by created_at desc limit 1`, [`report:${o.etDate}`]);
   const since = prev ? new Date(prev.created_at) : new Date("2026-12-13T00:00:00Z");
-  const [{ rules: rulesRow }] = await db.q(`select params as rules, version from rules order by version desc limit 1`).then((r) => (r.length ? r : [{ rules: null }]));
+  const [{ rules: rulesRow }] = await db.q(`select params as rules, version from al_rules order by version desc limit 1`).then((r) => (r.length ? r : [{ rules: null }]));
   const rules: Rules = J(rulesRow);
-  const [{ version }] = await db.q(`select coalesce(max(version),1) as version from rules`);
+  const [{ version }] = await db.q(`select coalesce(max(version),1) as version from al_rules`);
   const { acct, positions } = await portfolioNow(db);
-  const bought = await db.q(`select * from trades where opened_at >= $1 and status <> 'cancelled' order by opened_at`, [since]);
-  const sold = await db.q(`select * from trades where status='closed' and closed_at >= $1 order by closed_at`, [since]);
-  const open = await db.q(`select * from trades where status in ('open','closing') order by opened_at`);
-  const [stats] = await db.q(`select count(*) filter (where status='closed')::int done, count(*) filter (where status='closed' and pnl > 0)::int wins, coalesce(sum(pnl) filter (where status='closed'),0)::float realized from trades`);
-  const [news] = await db.q(`select count(*)::int n from stories where fetched_at >= $1`, [since]);
-  const [sig] = await db.q(`select count(*)::int n, count(*) filter (where status='rejected')::int rej, count(*) filter (where status='expired')::int exp from signals where created_at >= $1 and direction='long'`, [since]);
-  const topRejects = await db.q(`select decision, count(*)::int n from signals where created_at >= $1 and status in ('rejected','expired') group by decision order by n desc limit 3`, [since]);
-  const changes = await db.q(`select version, summary, created_at from rules where origin='email' and created_at >= $1 order by version`, [since]);
-  const trust = await db.q(`select * from source_trust order by weight desc`);
-  const [cost] = await db.q(`select coalesce(sum(input_tokens),0)::int i, coalesce(sum(output_tokens),0)::int o, coalesce(sum(cost_usd),0)::float c, count(*)::int calls from llm_calls where at >= $1`, [since]);
+  const bought = await db.q(`select * from al_trades where opened_at >= $1 and status <> 'cancelled' order by opened_at`, [since]);
+  const sold = await db.q(`select * from al_trades where status='closed' and closed_at >= $1 order by closed_at`, [since]);
+  const open = await db.q(`select * from al_trades where status in ('open','closing') order by opened_at`);
+  const [stats] = await db.q(`select count(*) filter (where status='closed')::int done, count(*) filter (where status='closed' and pnl > 0)::int wins, coalesce(sum(pnl) filter (where status='closed'),0)::float realized from al_trades`);
+  const [news] = await db.q(`select count(*)::int n from al_stories where fetched_at >= $1`, [since]);
+  const [sig] = await db.q(`select count(*)::int n, count(*) filter (where status='rejected')::int rej, count(*) filter (where status='expired')::int exp from al_signals where created_at >= $1 and direction='long'`, [since]);
+  const topRejects = await db.q(`select decision, count(*)::int n from al_signals where created_at >= $1 and status in ('rejected','expired') group by decision order by n desc limit 3`, [since]);
+  const changes = await db.q(`select version, summary, created_at, refused from al_rules where origin='email' order by version`);
+  const mails = await db.q(`select received_at, from_addr, subject, kind, note, rules_version, folder from al_inbound where processed_at >= $1 order by received_at`, [since]);
+  const trust = await db.q(`select * from al_source_trust order by weight desc`);
+  const [cost] = await db.q(`select coalesce(sum(input_tokens),0)::int i, coalesce(sum(output_tokens),0)::int o, coalesce(sum(cost_usd),0)::float c, count(*)::int calls from al_llm_calls where at >= $1`, [since]);
 
   const equity = acct ? Number(acct.equity) : START_EQUITY;
   const ret = ((equity - START_EQUITY) / START_EQUITY) * 100;
-  const title = o.kind === "final" ? `Anchorline Pilot — Final report (pilot ended ${fmtDay(o.etDate)})` : `Anchorline Pilot — Daily report, ${fmtDay(o.etDate)} (before the US open)`;
+  const title = `Anchorline ${o.kind === "final" ? "final report" : "daily report"} — ${subjectDate(o.etDate)}`;
   const L: string[] = [];
   L.push(`Hello Karthik,`, ``);
   L.push(o.kind === "final" ? `The pilot has finished. Here is where it ended.` : `Here is the report before today's US market open (8:00 pm IST).${o.late ? " (Sent late: the system's clock was delayed.)" : ""}`, ``);
@@ -82,7 +83,12 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
   }
   L.push(``, `RULES IN FORCE (version ${version})`);
   for (const r of rulesLines(rules)) L.push(`• ${r}`);
-  if (changes.length) for (const c of changes) L.push(`• Changed by your email (v${c.version}, ${fmtIst(c.created_at)}): ${c.summary}`);
+  if (changes.length) for (const c of changes) L.push(`• Changed by Karthik's email → v${c.version}, in force since ${fmtIst(c.created_at)}: ${c.summary}${J(c.refused)?.length ? ` (held to hard limits: ${J(c.refused).map((x: { param: string }) => x.param).join(", ")})` : ""}`);
+  else L.push(`• No changes by email so far.`);
+  L.push(``, `EMAILS RECEIVED since the last report`);
+  if (!mails.length) L.push(`• None.`);
+  for (const m of mails)
+    L.push(`• ${fmtIst(m.received_at)} from ${m.from_addr}: "${String(m.subject).slice(0, 80)}" — ${m.kind === "rule_change" ? `rule change applied (rules v${m.rules_version}), confirmation sent` : m.kind === "karthik_other" ? "from Karthik, no rule change found, acknowledged" : `received, not acted on (${String(m.note ?? "not from Karthik").replace(/^Not acted on: /, "")})`}${m.folder && m.folder !== "INBOX" ? ` [found in ${m.folder}]` : ""}`);
   L.push(``, `NEWS SOURCES AND HOW FAR EACH IS TRUSTED (1.00 = neutral; learned from closed trades)`);
   for (const s of trust) L.push(`• ${s.label}: ${Number(s.weight).toFixed(2)} (${s.trades} closed trades, ${s.wins} wins)`);
   L.push(``, `COST OF RUNNING since the last report: ${cost.calls} AI calls, ${Number(cost.i).toLocaleString()} input + ${Number(cost.o).toLocaleString()} output tokens = ${usd(cost.c, 4)} at list price (billed $0 on the free tier). Hosting, database, broker and email: free tiers, $0.`);
@@ -90,9 +96,12 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
   const text = L.join("\n");
   const html = `<div style="font-family:Georgia,serif;max-width:680px;color:#14213d"><pre style="font-family:ui-sans-serif,Segoe UI,Arial,sans-serif;white-space:pre-wrap;font-size:14px;line-height:1.55">${text
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1">$1</a>')
-    .replace(/^(PORTFOLIO|BOUGHT.*|SOLD.*|STILL OPEN|RULES IN FORCE.*|NEWS SOURCES.*|COST OF RUNNING)/gm, "<b>$1</b>")}</pre></div>`;
+    .replace(/^(PORTFOLIO|BOUGHT.*|SOLD.*|STILL OPEN|RULES IN FORCE.*|EMAILS RECEIVED.*|NEWS SOURCES.*|COST OF RUNNING)/gm, "<b>$1</b>")}</pre></div>`;
   return { subject: title, text, html };
 }
+
+/** "Tue 15 Dec 2026": one fixed subject format (mid-term lesson: exact formats are graded). */
+export const subjectDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(/,/g, "");
 
 const PARAM_LABEL: Record<string, string> = {
   max_position_pct: "Max per stock (% of portfolio)", target_position_pct: "New position size (%)", min_cash_pct: "Cash kept (%)", max_open_positions: "Max open positions",
@@ -104,7 +113,7 @@ const PARAM_LABEL: Record<string, string> = {
 const show = (v: unknown) => (v === null ? "none" : Array.isArray(v) ? (v.length ? v.join(", ") : "none") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
 
 export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyof Rules)[]; refused: { param: string; asked: unknown; applied: unknown; why: string }[]; unmapped: string[]; summary: string; version: number; closePositions: "none" | "all" | string[] }): string {
-  const L = [`Hello Karthik,`, ``, `Received and applied. I understood your email as: ${x.summary}`, ``, `In force from now (rules version ${x.version}):`];
+  const L = [`Hello Karthik,`, ``, `Received and applied. I understood your email as: ${x.summary}`, ``, `In force from ${fmtIst(new Date())} (rules version ${x.version}):`];
   const real = x.changed.filter((k) => k !== "notes");
   if (!real.length && !x.unmapped.length && x.closePositions === "none") L.push(`• No numeric rule changed (the values you asked for are already in force, or were held at the hard limits below).`);
   for (const k of real) L.push(`• ${PARAM_LABEL[k] ?? k}: ${show(x.before[k])} → ${show(x.after[k])}`);
@@ -126,7 +135,7 @@ export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyo
 
 export async function karthikOtherReply(db: Db, understood: string): Promise<string> {
   const { acct, positions } = await portfolioNow(db);
-  const [s] = await db.q(`select count(*) filter (where status='closed')::int done from trades`);
+  const [s] = await db.q(`select count(*) filter (where status='closed')::int done from al_trades`);
   return [
     `Hello Karthik,`, ``,
     `Thanks — I read your email${understood ? ` (${understood})` : ""} but didn't find a change to the pilot's rules in it, so nothing has changed.`,

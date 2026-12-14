@@ -55,11 +55,11 @@ async function rss(source: string): Promise<Story[]> {
 }
 
 /** Pull every source; a failing source is reported, never fatal. Only stories naming 1–3 tickers can lead to a trade. */
-export async function fetchAll(sinceIso: string): Promise<{ stories: Story[]; errors: string[]; perSource: Record<string, number> }> {
+export async function fetchAll(sinceIso: string, skip: string[] = []): Promise<{ stories: Story[]; errors: string[]; perSource: Record<string, number> }> {
   const errors: string[] = [];
   const perSource: Record<string, number> = {};
   const jobs: Promise<Story[]>[] = [
-    alpacaNews(sinceIso, 50).then((items) =>
+    skip.includes("benzinga") ? Promise.resolve([]) : alpacaNews(sinceIso, 50).then((items) =>
       items.map((n) => ({
         id: `benzinga:${n.id}`,
         source: "benzinga",
@@ -70,8 +70,8 @@ export async function fetchAll(sinceIso: string): Promise<{ stories: Story[]; er
         published_at: n.created_at,
       })),
     ),
-    rss("globenewswire"),
-    rss("prnewswire"),
+    skip.includes("globenewswire") ? Promise.resolve([]) : rss("globenewswire"),
+    skip.includes("prnewswire") ? Promise.resolve([]) : rss("prnewswire"),
   ];
   const names = ["benzinga", "globenewswire", "prnewswire"];
   const res = await Promise.allSettled(jobs);
@@ -79,7 +79,7 @@ export async function fetchAll(sinceIso: string): Promise<{ stories: Story[]; er
   res.forEach((r, i) => {
     if (r.status === "fulfilled") {
       const ok = r.value.filter((s) => s.url && s.published_at >= sinceIso);
-      perSource[names[i]] = ok.length;
+      if (!skip.includes(names[i])) perSource[names[i]] = ok.length;
       stories.push(...ok);
     } else errors.push(`${names[i]}: ${String(r.reason?.message ?? r.reason).slice(0, 160)}`);
   });
