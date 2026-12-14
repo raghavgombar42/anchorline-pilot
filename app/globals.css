@@ -207,38 +207,4 @@ details > summary::-webkit-details-marker {
   z-index: 2;
 }
 
-/* Hero: deep forest with two slow sage lights drifting behind (a calm take on an aurora). */
-.hero {
-  background:
-    radial-gradient(60% 90% at 85% 10%, rgba(169, 187, 165, 0.28), transparent 60%),
-    radial-gradient(50% 80% at 10% 110%, rgba(169, 187, 165, 0.18), transparent 60%),
-    linear-gradient(160deg, #24483b 0%, #1d3b30 55%, #18322a 100%);
-}
-.hero-glow {
-  position: absolute;
-  width: 520px;
-  height: 520px;
-  border-radius: 9999px;
-  filter: blur(60px);
-  opacity: 0.35;
-  pointer-events: none;
-  background: radial-gradient(circle, #a9bba5 0%, transparent 65%);
-  animation: drift 18s ease-in-out infinite alternate;
-}
-@keyframes drift {
-  from {
-    transform: translate(-10%, -20%) scale(1);
-  }
-  to {
-    transform: translate(25%, 10%) scale(1.15);
-  }
-}
-.hero-grain {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.07;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-}
 

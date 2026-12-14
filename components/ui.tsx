@@ -75,7 +75,7 @@ export function TickerLink({ id, ticker }: { id: string; ticker: string }) {
 export function EquityChart({ points, start = 100_000, height = 220 }: { points: { at: string; equity: number }[]; start?: number; height?: number }) {
   if (points.length < 2)
     return <Empty title="The equity curve starts with the first market session">A point is recorded every 5 minutes once the system is running (US market: 8:00 pm – 2:30 am IST).</Empty>;
-  const W = 800, H = height, P = { l: 56, r: 12, t: 12, b: 26 };
+  const W = 800, H = height, P = { l: 72, r: 12, t: 12, b: 26 };
   const xs = points.map((p) => new Date(p.at).getTime());
   const ys = points.map((p) => p.equity);
   const lo = Math.min(start, ...ys), hi = Math.max(start, ...ys);
