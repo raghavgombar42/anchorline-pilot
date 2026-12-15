@@ -1,7 +1,7 @@
 import type { Db, Row } from "./db";
 import { SOURCES } from "./news";
 import type { Rules } from "./rules";
-import { fmtDay, fmtIst, pct, START_EQUITY, usd } from "./time";
+import {fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
 
 // Plain-language emails. Every number comes from the database / broker; nothing is written by the model.
 
@@ -58,6 +58,7 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
   const L: string[] = [];
   L.push(`Hello Karthik,`, ``);
   L.push(o.kind === "final" ? `The pilot has finished. Here is where it ended.` : `Here is the report before today's US market open (8:00 pm IST).${o.late ? " (Sent late: the system's clock was delayed.)" : ""}`, ``);
+  L.push(`Note: ${MISSED_DAY_NOTE}`, ``);
   L.push(`PORTFOLIO`);
   L.push(`• Value: ${usd(equity, 2)} vs ${usd(START_EQUITY)} at the start (${pct(ret)})`);
   L.push(`• Cash: ${usd(acct?.cash, 0)} · Invested: ${usd(acct?.long_market_value, 0)} · Open positions: ${positions.length}`);

@@ -483,6 +483,8 @@ export async function enqueue(db: Db, m: { kind: string; to: string; subject: st
 }
 
 export async function sendOutbox(db: Db, now = new Date()) {
+  // No mailbox yet: hold every email in the queue (no attempt counted) so it goes out as soon as the desk mailbox is set.
+  if (!mailConfigured()) return { sent: 0, failed: 0, held: true };
   await db.q(`update al_outbox set status='queued' where status='sending' and next_attempt_at < $1`, [new Date(now.getTime() - 10 * MIN)]);
   const q = await db.q(`select * from al_outbox where status='queued' and (attempts = 0 or next_attempt_at <= $1) order by created_at limit 10`, [now]);
   let sent = 0, failed = 0;
