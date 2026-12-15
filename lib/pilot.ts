@@ -80,7 +80,9 @@ async function market(db: Db, now: Date): Promise<Market> {
 
 // ------------------------------------------------------------------ the tick
 
+const TICK_T0 = { v: 0 };
 export async function tick(db: Db, now = new Date()): Promise<Record<string, unknown>> {
+  TICK_T0.v = Date.now();
   const holder = randomUUID();
   await db.q(`insert into al_leases (name, holder, until) values ('tick', null, $1) on conflict do nothing`, [new Date(now.getTime() - 1000)]);
   const got = await db.q(`update al_leases set holder = $1, until = $2 where name = 'tick' and until < $3 returning holder`, [holder, new Date(now.getTime() + 3 * MIN), now]);
@@ -113,7 +115,7 @@ export async function tick(db: Db, now = new Date()): Promise<Record<string, unk
         await step("portfolio", () => refreshPortfolio(db, now));
         if (mk.isOpen) await step("exits", () => runExits(db, mk));
         await step("news", () => pullNews(db, now));
-        await step("read", () => readNews(db, now, mk));
+        await step("read", () => readNews(db, now, mk, TICK_T0.v + 38_000));
         if (mk.isOpen && mk.inPilot) await step("entries", () => runEntries(db, mk, now));
         await step("report", () => maybeReport(db, mk, now));
       }
@@ -287,14 +289,19 @@ async function pullNews(db: Db, now: Date) {
   return { added, perSource, errors };
 }
 
-async function readNews(db: Db, now: Date, m: Market) {
-  const rows = await db.q(`select * from al_stories where status = 'new' and published_at > $1 order by published_at desc limit 20`, [new Date(now.getTime() - 16 * 3600_000)]);
+async function readNews(db: Db, now: Date, m: Market, deadline = Date.now() + 35_000) {
+  const rows = await db.q(`select * from al_stories where status = 'new' and published_at > $1 order by published_at desc limit 10`, [new Date(now.getTime() - 16 * 3600_000)]);
   if (!rows.length) return "nothing new";
   // Older unread stories are no longer news.
   await db.q(`update al_stories set status='stale' where status='new' and published_at <= $1`, [new Date(now.getTime() - 16 * 3600_000)]);
   const stories: Story[] = rows.map((r) => ({ id: r.id, source: r.source, headline: r.headline, summary: r.summary, url: r.url, symbols: J(r.symbols), published_at: new Date(r.published_at).toISOString() }));
   const { rules } = await currentRules(db);
-  const res = await readStories(db, stories, rules.notes);
+  const res = await readStories(db, stories, rules.notes, deadline);
+  // Model overloaded or out of time: keep the stories unread and retry next tick. Only stories already 45+ min old fall back to the rules-only reader.
+  if (!res.ok && /HTTP (429|5\d\d)|timeout|aborted|deadline|fetch failed|JSON/i.test(res.error ?? "")) {
+    const oldest = Math.min(...stories.map((s) => new Date(s.published_at).getTime()));
+    if (now.getTime() - oldest < 45 * MIN) { await log(db, "ai_retry", `AI reader unavailable (${(res.error ?? "").slice(0, 120)}); ${stories.length} stories kept for the next tick`); return { retry: stories.length, error: res.error }; }
+  }
   const ids = stories.map((s) => s.id);
   await db.q(`update al_stories set status='read', note=$2 where id = any($1::text[])`, [ids, res.ok ? res.model : `fallback: ${res.error ?? ""}`.slice(0, 200)]);
   // A signal is fresh for 60 minutes of market time; overnight news waits for the open.

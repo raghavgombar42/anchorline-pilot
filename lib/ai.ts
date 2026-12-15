@@ -36,16 +36,19 @@ async function logCall(db: Db | null, purpose: string, r: AiResult) {
 }
 
 /** One JSON call, falling back across models on quota/overload/retired-model/timeout. Every attempt's tokens are logged. */
-export async function geminiJson(db: Db | null, purpose: string, system: string, user: string, maxOut = 2000): Promise<AiResult> {
+export async function geminiJson(db: Db | null, purpose: string, system: string, user: string, maxOut = 2000, deadline = Date.now() + 45_000): Promise<AiResult> {
   if (!aiConfigured()) return { ok: false, json: null, model: "none", error: "no GEMINI_API_KEY", inTok: 0, outTok: 0, ms: 0 };
   let last: AiResult | null = null;
   for (const model of geminiModels()) {
     const t0 = Date.now();
+    // Stay inside the tick budget (Vercel stops a function at 60 s).
+    const left = deadline - t0 - 500;
+    if (left < 4000) { last = last ?? { ok: false, json: null, model, error: "deadline: no time left in this tick", inTok: 0, outTok: 0, ms: 0 }; break; }
     let r: AiResult;
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(Math.min(18_000, left)),
         headers: { "x-goog-api-key": String(process.env.GEMINI_API_KEY).trim(), "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
@@ -89,7 +92,7 @@ Rules:
 - event_type: one of ${EVENT_TYPES.join(", ")}.
 Return JSON: {"items":[{"id":"<story id>","ticker":"","event_type":"","direction":"long|short|none","confidence":0.0,"sector":"","thesis":""}]} with one item per story.`;
 
-export async function readStories(db: Db | null, stories: Story[], notes: string[] = []): Promise<{ signals: Signal[]; model: string; ok: boolean; error?: string }> {
+export async function readStories(db: Db | null, stories: Story[], notes: string[] = [], deadline?: number): Promise<{ signals: Signal[]; model: string; ok: boolean; error?: string }> {
   if (!stories.length) return { signals: [], model: "none", ok: true };
   const user = stories
     .map((s) => `<story id="${s.id}" source="${s.source}" tickers="${s.symbols.join(",")}" published="${s.published_at}">\n${s.headline}\n${s.summary.slice(0, 600)}\n</story>`)
@@ -97,7 +100,7 @@ export async function readStories(db: Db | null, stories: Story[], notes: string
   const extra = notes.length
     ? `\n\nExtra constraints from Karthik (investment head), received by verified email. Set direction "none" for any story that would break them:\n- ${notes.join("\n- ")}`
     : "";
-  const r = await geminiJson(db, "news_reading", NEWS_SYSTEM + extra, user, 3000);
+  const r = await geminiJson(db, "news_reading", NEWS_SYSTEM + extra, user, 4000, deadline);
   if (!r.ok) return { signals: stories.map(rulesOnlySignal).filter((x): x is Signal => !!x), model: "rules-only fallback", ok: false, error: r.error };
   const byId = new Map(stories.map((s) => [s.id, s]));
   const out: Signal[] = [];
