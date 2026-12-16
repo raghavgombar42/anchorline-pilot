@@ -51,7 +51,7 @@ export type MailIn = { uid: number; folder: string; messageId: string; from: str
 
 const imap = async () => {
   const { ImapFlow } = await import("imapflow");
-  return new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, socketTimeout: 25_000 });
+  return new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: deskEmail(), pass: appPassword() }, logger: false, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
 };
 
 /** Gmail's spam folder, found by its IMAP special-use flag (its name is localised). */
