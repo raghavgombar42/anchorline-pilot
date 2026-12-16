@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Reveal } from "@/components/motion-kit";
 import { Card, Empty, EquityChart, Money, Pct } from "@/components/ui";
 import { overview } from "@/lib/queries";
+import { inr, insights } from "@/lib/insights";
+import { PrintButton } from "@/components/print-button";
 import { db } from "@/lib/server";
 import { fmtDay, fmtIst, pct, START_EQUITY, usd } from "@/lib/time";
 
@@ -10,7 +12,9 @@ export const dynamic = "force-dynamic";
 
 export default async function FamilyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const o = await overview(await db());
+  const d = await db();
+  const o = await overview(d);
+  const i = await insights(d, o);
   const fam = o.families.find((f) => String(f.id) === id);
   if (!fam) notFound();
   const share = Number(fam.share_pct) / 100;
@@ -33,18 +37,24 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
         </div>
         <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4">
           {[
-            ["Your share at the start", usd(start, 0)],
-            ["Your share today", usd(value, 2)],
-            ["Gain or loss", `${gain >= 0 ? "+" : "−"}${usd(Math.abs(gain), 2)}`],
-            ["Return", pct(o.stats.ret)],
-          ].map(([k, v]) => (
+            ["Your share at the start", usd(start, 0), inr(start, i.fx)],
+            ["Your share today", usd(value, 2), inr(value, i.fx)],
+            ["Gain or loss", `${gain >= 0 ? "+" : "−"}${usd(Math.abs(gain), 2)}`, i.fx ? `${gain >= 0 ? "+" : "−"}${inr(Math.abs(gain), i.fx)}` : null],
+            ["Return", pct(o.stats.ret), i.bench.spyRet == null ? null : `S&P 500 ${pct(i.bench.spyRet)}`],
+          ].map(([k, v, sub]) => (
             <div key={k} className="bg-paper px-6 py-4">
               <div className="text-[11.5px] uppercase tracking-[0.1em] text-ink-3">{k}</div>
               <div className={`mt-1 font-display text-[28px] tabular ${k === "Gain or loss" || k === "Return" ? (gain >= 0 ? "text-up" : "text-down") : "text-navy"}`}>{v}</div>
+              {sub && <div className="text-[12px] tabular text-ink-3">{sub}</div>}
             </div>
           ))}
         </div>
       </section>
+
+      <div data-reveal className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-ink-3 print:hidden">
+        <span>{i.fx ? `₹ figures at ${i.fx.inr.toFixed(2)} per dollar (${i.fx.source}, ${i.fx.date}).` : ""}</span>
+        <PrintButton label="Print or save as PDF" />
+      </div>
 
       <Card kicker="In plain words" title="How your money is doing">
         <p className="max-w-3xl text-[15px] leading-relaxed text-ink-2">

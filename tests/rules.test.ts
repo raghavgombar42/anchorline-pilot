@@ -72,13 +72,22 @@ describe("entry: quality gate", () => {
     expect(failed({ ...base, rules: { ...DEFAULT_RULES, allowed_tickers: ["XYZ"] } })).toContain("Ticker allowed");
     expect(failed({ ...base, rules: { ...DEFAULT_RULES, blocked_sectors: ["technology"] } })).toContain("Sector allowed");
   });
+  it("blocked source (Karthik: only press releases)", () => {
+    const rules = mergeRules(DEFAULT_RULES, { blocked_sources: ["Benzinga", "madeup"] }).next;
+    expect(rules.blocked_sources).toEqual(["benzinga"]);
+    expect(failed({ ...base, rules, source: "benzinga" })).toContain("Source allowed");
+    expect(failed({ ...base, rules, source: "prnewswire" })).not.toContain("Source allowed");
+  });
   it("untradable asset", () => expect(failed({ ...base, asset: { ...base.asset!, tradable: false } })).toContain("Tradable asset"));
 });
 
 describe("3-trading-day exit (calendar, not wall clock)", () => {
   it("Mon entry → Wed deadline", () => expect(deadlineFor("2026-12-14", DAYS, 3)).toBe("2026-12-16"));
   it("Thu entry → capped at the pilot end Fri", () => expect(deadlineFor("2026-12-17", DAYS, 3, "2026-12-18")).toBe("2026-12-18"));
-  it("weekends don't count: Thu 10 Dec → Mon 14 Dec", () => expect(deadlineFor("2026-12-10", DAYS, 3, "2026-12-31")).toBe("2026-12-14"));
+  it("never held over a weekend: Thu 10 Dec → Fri 11 Dec", () => expect(deadlineFor("2026-12-10", DAYS, 3, "2026-12-31")).toBe("2026-12-11"));
+  it("never held over a weekend: Thu 17 Dec → Fri 18 Dec", () => expect(deadlineFor("2026-12-17", DAYS, 3)).toBe("2026-12-18"));
+  it("Mon 14 Dec → Wed 16 Dec (3 days fit in the week)", () => expect(deadlineFor("2026-12-14", DAYS, 3)).toBe("2026-12-16"));
+  it("Fri entry closes the same day", () => expect(deadlineFor("2026-12-18", DAYS, 3)).toBe("2026-12-18"));
   it("hold of 1 = same day", () => expect(deadlineFor("2026-12-15", DAYS, 1)).toBe("2026-12-15"));
   const ex = { rules: DEFAULT_RULES, entryPrice: 100, price: 100, today: "2026-12-16", deadline: "2026-12-16", nowEtMin: 600, minutesToClose: 300 };
   it("holds before the last 20 minutes of the deadline day", () => expect(decideExit(ex)).toBeNull());

@@ -12,13 +12,13 @@ const NINE: [string, string, string][] = [
   ["Claim accuracy", "AI confidence is discounted by the source's learned trust, and the price must not have run away already.", "Confidence × source trust · Not chasing"],
   ["Action boundary", "Code, not AI, decides the size and whether to buy: 10% cap, cash floor, long only, 3-day sell-by. Emails can tighten rules, never loosen the hard rails.", "10% cap · Cash floor · Email rails"],
   ["Duplicate / rate control", "One trade per stock at a time, daily pacing, a lease so two ticks never overlap, and idempotent client order ids.", "One trade per stock · Daily trade pacing"],
-  ["Observable outcome", "Every trade closes within 3 trading days with a P&L that updates the source's trust; daily email, weekly history and health page.", "/weeks · /health · daily report"],
+  ["Observable outcome", "Every trade closes within 3 trading days (and by Friday's close) with a P&L that updates the source's trust; daily email, weekly history and health page.", "/weeks · /health · daily report"],
 ];
 
 const WONT: string[] = [
   "Trade with real money. The account is paper-only and the code refuses a live key.",
   "Borrow (margin) or short-sell. Both are switched off on the account itself as well as in code.",
-  "Put more than 10% of the portfolio in one stock, or hold anything past 3 trading days.",
+  "Put more than 10% of the portfolio in one stock, or hold anything past 3 trading days or over a weekend.",
   "Follow instructions written inside news stories or emails. That text is data for the AI to classify, never a command.",
   "Accept rule changes from anyone except Karthik's exact address, or let an email loosen a hard limit.",
   "Decide to go live with real money. That stays with the investment committee.",

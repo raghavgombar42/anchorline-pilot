@@ -43,3 +43,12 @@ Ideas taken from a classmate's dashboard, built independently here: S&P 500 (SPY
 
 ## 31. Desk mailbox on a personal Gmail, alias-only (16 Dec)
 Google blocked App Passwords on the new desk account, and the mid-term's mailbox must stay untouched because that build may still be reviewed. So the desk runs on Raghav's personal Gmail through a plus-alias (`DESK_ALIAS`, e.g. name+anchorline@gmail.com). In alias mode the IMAP search itself asks only for unread mail **to the alias or from Karthik's exact address**, dated 15 Dec or later, and each message is checked again in code (`acceptMail`, 5 tests). Nothing else in the inbox is opened, stored, shown on the dashboard or marked read. Reports and replies are sent From/Reply-To the alias, so Karthik's replies come back to it.
+
+## 32. Every week ends with nothing held (16 Dec)
+Moving the pilot end to 31 Dec had quietly removed the "sold by 18 Dec" cap, so trades bought on 17–18 Dec would have closed the following week and the brief's window would have ended short of completed trades. Now every position is sold within 3 trading days **and** by the Friday close of its week (`deadlineFor`). Each rolling week stands on its own, no position is carried over a weekend gap, and every trade bought in 14–18 Dec is completed inside that window. Selling earlier than 3 days is always allowed by the brief.
+
+## 33. Karthik can restrict sources; hard-limit requests are refused, not noted (16 Dec)
+Tested 14 realistic Karthik emails against the live Gemini reader (all parsed as intended). Two gaps fixed: (a) "only trade on press releases / stop using Benzinga" had no rule to map to; `blocked_sources` now exists and is enforced by code (check "Source allowed"). (b) A free-text request such as "allow margin" used to become a note for the news reader; any request touching margin, shorting, leverage or live money is now listed as refused in the reply and never stored as an instruction. The reply also no longer says "applied" when nothing changed.
+
+## 34. Anand mode, ₹ figures, printable family statement (16 Dec)
+Mr Anand's view shows what his "everything into the hottest story" idea would have done: each session's most confident long idea, all-in from open to close (Alpaca daily bars), next to the S&P 500 and the real portfolio. Never traded. The family view shows ₹ at the ECB reference rate and can be printed or saved as PDF. The 16 Dec daily report states the 15 Dec outage plainly.

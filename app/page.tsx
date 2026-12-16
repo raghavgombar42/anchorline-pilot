@@ -104,7 +104,7 @@ export default async function KarthikView() {
               {rulesLines(o.rules).map((l) => <li key={l} className="flex gap-2.5"><span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-brass" />{l}</li>)}
             </ul>
             <div className="mt-4 rounded-xl border border-line bg-ivory/70 p-3 text-[12.5px] text-ink-2">
-              <b className="text-ink">Hard limits no email can loosen:</b> paper account only · no margin · no short selling · no stock above 10% · sold within 3 trading days · ≥5% cash. A conflicting email is held to the stricter rule, and the reply says why.
+              <b className="text-ink">Hard limits no email can loosen:</b> paper account only · no margin · no short selling · no stock above 10% · sold within 3 trading days and by Friday's close · ≥5% cash. A conflicting email is held to the stricter rule, and the reply says why.
             </div>
             <h3 className="mt-5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-ink-3">Change log</h3>
             <ol className="relative mt-3 space-y-4 border-l border-line-2 pl-5">

@@ -368,7 +368,7 @@ async function runEntries(db: Db, m: Market, now: Date) {
     const held = ps.find((p) => p.symbol === c.ticker);
     const w = trust.get(c.source)?.weight ?? 1;
     const d = decideEntry({
-      rules, ticker: c.ticker, direction: c.direction, confidence: Number(c.confidence), trustWeight: w, sector: c.sector, eventType: c.event_type,
+      rules, ticker: c.ticker, source: c.source, direction: c.direction, confidence: Number(c.confidence), trustWeight: w, sector: c.sector, eventType: c.event_type,
       equity: +acct.equity, cash: +acct.cash, dayStartEquity: +acct.last_equity, openPositions: Number(openCount), entriesToday: Number(entriesToday),
       heldValue: held ? +held.market_value : 0, alreadyTrading: Number(live) > 0 || !!held, price: snap[c.ticker]?.price ?? null, prevClose: snap[c.ticker]?.prevClose ?? null,
       asset, marketOpen: m.isOpen, nowEtMin: m.etMin, inPilot: m.inPilot, minutesToClose: m.minutesToClose,
@@ -487,14 +487,18 @@ async function processInbox(db: Db) {
       continue;
     }
     const { next, refused } = mergeRules(cur.rules, reading.changes);
-    if (reading.unmapped.length) next.notes = [...next.notes, ...reading.unmapped.map((u) => `${u} (Karthik, ${new Date(mail.date).toISOString().slice(0, 10)})`)].slice(-20);
+    // A free-text request that touches a hard rail (margin, shorting, live money, leverage) is refused, never kept as an instruction for the news reader.
+    const railRe = /margin|short|leverag|borrow|live (account|trading)|real money/i;
+    for (const u of reading.unmapped.filter((u) => railRe.test(u))) refused.push({ param: "hard limit", asked: u, applied: "not done", why: "the brief forbids margin, short selling and live money; no email can change that" });
+    const keep = reading.unmapped.filter((u) => !railRe.test(u));
+    if (keep.length) next.notes = [...next.notes, ...keep.map((u) => `${u} (Karthik, ${new Date(mail.date).toISOString().slice(0, 10)})`)].slice(-20);
     const changed = (Object.keys(next) as (keyof Rules)[]).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(cur.rules[k]));
     const [v] = await db.q(`insert into al_rules (params, origin, email_id, summary, refused) values ($1::text::jsonb, 'email', $2, $3, $4::text::jsonb) returning version`, [
       JSON.stringify(next), mail.messageId, reading.summary || mail.subject, JSON.stringify(refused),
     ]);
     if (reading.close_positions !== "none") await kvSet(db, "force_exit", { tickers: reading.close_positions, why: reading.summary || mail.subject });
     await db.q(`update al_inbound set kind='rule_change', parsed=$2::text::jsonb, rules_version=$3 where message_id=$1`, [mail.messageId, JSON.stringify(reading), v.version]);
-    const text = ruleChangeReply({ before: cur.rules, after: next, changed, refused, unmapped: reading.unmapped, summary: reading.summary, version: Number(v.version), closePositions: reading.close_positions });
+    const text = ruleChangeReply({ before: cur.rules, after: next, changed, refused, unmapped: keep, summary: reading.summary, version: Number(v.version), closePositions: reading.close_positions });
     await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
     await log(db, "rule_change", `Rules v${v.version} from Karthik's email: ${reading.summary}. Changed: ${changed.join(", ") || "none"}${refused.length ? `; held to hard limits: ${refused.map((r) => r.param).join(", ")}` : ""}`, { changed, refused });
     seen.push(K(mail));

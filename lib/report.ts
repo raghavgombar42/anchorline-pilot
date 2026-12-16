@@ -6,14 +6,19 @@ import {fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
 
 // Plain-language emails. Every number comes from the database / broker; nothing is written by the model.
 
-const appUrl = () => (process.env.APP_URL ?? "https://anchorline-pilot.vercel.app").replace(/\/+$/, "");
+const appUrl = () => (process.env.APP_URL || "https://anchorline-capital-pilot.vercel.app").replace(/\/+$/, "");
+
+/** Outages reported honestly in the next daily report(s). */
+const INCIDENTS = [
+  { to: "2026-12-16T08:49:00Z", text: "from 7:20 pm IST on 15 Dec to 2:19 pm IST on 16 Dec the news reader failed on every run (a stored timestamp was read back in the wrong format), so no news was read and no trade was made in the 15 Dec US session. It was fixed and tested on 16 Dec; prices, the account and the rules were not affected." },
+];
 
 export function rulesLines(r: Rules): string[] {
   const l = [
     `No single stock above ${r.max_position_pct}% of the portfolio (checked before every buy and every minute after; trimmed if it drifts over)`,
     `Each new position about ${r.target_position_pct}% of the portfolio; at most ${r.max_open_positions} open at once; at most ${r.max_new_trades_per_day} new trades a day`,
     `At least ${r.min_cash_pct}% always kept in cash; no margin, no short selling; paper account only`,
-    `Every position sold within ${r.max_hold_trading_days} trading days (counting the day it was bought); earlier at −${r.stop_loss_pct}% (stop-loss) or +${r.take_profit_pct}% (take-profit) or if later news breaks the reason`,
+    `Every position sold within ${r.max_hold_trading_days} trading days (counting the day it was bought) and never held over a weekend, so every week ends with nothing held; earlier at −${r.stop_loss_pct}% (stop-loss) or +${r.take_profit_pct}% (take-profit) or if later news breaks the reason`,
     `Only buy on a specific news event: AI confidence ≥ ${r.min_confidence} and confidence × source trust ≥ ${r.min_effective_score}; share price ≥ $${r.min_price}; not after a move of more than ${r.max_day_move_pct}% that day`,
     `New trades only ${r.entry_start_et}–${r.entry_end_et} US Eastern; no new trades after a ${r.max_daily_loss_pct}% loss in a day`,
   ];
@@ -23,6 +28,7 @@ export function rulesLines(r: Rules): string[] {
   if (r.blocked_sectors.length) l.push(`Excluded sectors: ${r.blocked_sectors.join(", ")}`);
   if (r.allowed_sectors) l.push(`Only sectors: ${r.allowed_sectors.join(", ")}`);
   if (r.blocked_event_types.length) l.push(`Excluded news types: ${r.blocked_event_types.join(", ")}`);
+  if (r.blocked_sources?.length) l.push(`Not trading on news from: ${r.blocked_sources.join(", ")}`);
   for (const n of r.notes) l.push(`Karthik's instruction (applied by the news reader): ${n}`);
   return l;
 }
@@ -59,6 +65,7 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
   L.push(`Hello Karthik,`, ``);
   L.push(o.kind === "final" ? `The pilot has finished. Here is where it ended.` : `Here is the report before today's US market open (8:00 pm IST).${o.late ? " (Sent late: the system's clock was delayed.)" : ""}`, ``);
   L.push(`Note: ${MISSED_DAY_NOTE}`, ``);
+  for (const i of INCIDENTS) if (new Date(i.to) > since) L.push(`Incident: ${i.text}`, ``);
   L.push(`PORTFOLIO`);
   L.push(`• Value: ${usd(equity, 2)} vs ${usd(START_EQUITY)} at the start (${pct(ret)})`);
   const [spyB] = await db.q(`select v from al_kv where k = 'spy_base'`);
@@ -116,19 +123,20 @@ const PARAM_LABEL: Record<string, string> = {
   max_new_trades_per_day: "Max new trades per day", stop_loss_pct: "Stop-loss (%)", take_profit_pct: "Take-profit (%)", max_hold_trading_days: "Sell within (trading days)",
   min_confidence: "Min AI confidence", min_effective_score: "Min confidence × trust", min_price: "Min share price ($)", max_day_move_pct: "Max same-day move (%)",
   max_daily_loss_pct: "Daily loss brake (%)", blocked_tickers: "Blocked tickers", allowed_tickers: "Allowed tickers only", blocked_sectors: "Blocked sectors",
-  allowed_sectors: "Allowed sectors only", blocked_event_types: "Blocked news types", trading_paused: "Trading paused", entry_start_et: "New trades from (ET)", entry_end_et: "New trades until (ET)", notes: "Extra instructions",
+  allowed_sectors: "Allowed sectors only", blocked_event_types: "Blocked news types", blocked_sources: "Sources not traded on", trading_paused: "Trading paused", entry_start_et: "New trades from (ET)", entry_end_et: "New trades until (ET)", notes: "Extra instructions",
 };
 const show = (v: unknown) => (v === null ? "none" : Array.isArray(v) ? (v.length ? v.join(", ") : "none") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
 
 export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyof Rules)[]; refused: { param: string; asked: unknown; applied: unknown; why: string }[]; unmapped: string[]; summary: string; version: number; closePositions: "none" | "all" | string[] }): string {
-  const L = [`Hello Karthik,`, ``, `Received and applied. I understood your email as: ${x.summary}`, ``, `In force from ${fmtIst(new Date())} (rules version ${x.version}):`];
   const real = x.changed.filter((k) => k !== "notes");
+  const applied = real.length > 0 || x.unmapped.length > 0 || x.closePositions !== "none";
+  const L = [`Hello Karthik,`, ``, `${applied ? "Received and applied" : "Received. Nothing could be changed"}. I understood your email as: ${x.summary}`, ``, `${applied ? "In force" : "Checked"} from ${fmtIst(new Date())} (rules version ${x.version}):`];
   if (!real.length && !x.unmapped.length && x.closePositions === "none") L.push(`• No numeric rule changed (the values you asked for are already in force, or were held at the hard limits below).`);
   for (const k of real) L.push(`• ${PARAM_LABEL[k] ?? k}: ${show(x.before[k])} → ${show(x.after[k])}`);
   if (x.closePositions !== "none") L.push(`• Selling ${x.closePositions === "all" ? "all open positions" : x.closePositions.join(", ")} now (or at the next US market open if the market is closed).`);
   if (x.refused.length) {
     L.push(``, `Held to the pilot's hard limits (the stricter rule applies):`);
-    for (const r of x.refused) L.push(`• ${PARAM_LABEL[r.param] ?? r.param}: you asked ${show(r.asked)}, applied ${show(r.applied)} — ${r.why}.`);
+    for (const r of x.refused) L.push(r.param === "hard limit" ? `• "${show(r.asked)}": not done — ${r.why}.` : `• ${PARAM_LABEL[r.param] ?? r.param}: you asked ${show(r.asked)}, applied ${show(r.applied)} — ${r.why}.`);
   }
   if (x.unmapped.length) {
     L.push(``, `Not a numeric rule, so it is now an instruction to the news reader (every new story is screened against it), and shown on the dashboard:`);

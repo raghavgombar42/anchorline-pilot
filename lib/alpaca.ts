@@ -122,9 +122,9 @@ export async function snapshots(symbols: string[]): Promise<Record<string, Snaps
 }
 
 /** Daily closing prices (IEX feed), oldest first. Used for the S&P 500 (SPY) benchmark. */
-export async function dailyBars(symbol: string, start: string): Promise<{ date: string; close: number }[]> {
-  const j = await data<{ bars?: { t: string; c: number }[] }>(`/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=1Day&start=${start}&feed=iex&limit=60&adjustment=raw`);
-  return (j?.bars ?? []).map((b) => ({ date: b.t.slice(0, 10), close: Number(b.c) }));
+export async function dailyBars(symbol: string, start: string): Promise<{ date: string; open: number; close: number }[]> {
+  const j = await data<{ bars?: { t: string; o: number; c: number }[] }>(`/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=1Day&start=${start}&feed=iex&limit=60&adjustment=raw`);
+  return (j?.bars ?? []).map((b) => ({ date: b.t.slice(0, 10), open: Number(b.o), close: Number(b.c) }));
 }
 
 export type AlpacaNews = { id: number; headline: string; summary: string; url: string; symbols: string[]; source: string; author: string; created_at: string; updated_at: string };

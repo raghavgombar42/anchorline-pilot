@@ -1,4 +1,4 @@
-import { PILOT_END } from "./time";
+import { PILOT_END, weekOf } from "./time";
 // The pilot's rules, as pure functions. "AI reads, code decides": nothing in this file calls a
 // model, a broker or a database, so every rule is unit-tested (tests/rules.test.ts).
 
@@ -29,6 +29,8 @@ export type Rules = {
   blocked_sectors: string[];
   allowed_sectors: string[] | null;
   blocked_event_types: string[];
+  /** News sources Karthik has told the system not to trade on (keys from lib/news.ts SOURCES). */
+  blocked_sources: string[];
   trading_paused: boolean;
   /** New entries only between these US Eastern times (HH:MM). */
   entry_start_et: string;
@@ -56,6 +58,7 @@ export const DEFAULT_RULES: Rules = {
   blocked_sectors: [],
   allowed_sectors: null,
   blocked_event_types: [],
+  blocked_sources: [],
   trading_paused: false,
   entry_start_et: "09:40",
   entry_end_et: "15:20",
@@ -132,6 +135,7 @@ export function mergeRules(current: Rules, change: Partial<Rules>): { next: Rule
   next.blocked_sectors = low(next.blocked_sectors);
   next.allowed_sectors = next.allowed_sectors == null ? null : low(next.allowed_sectors);
   next.blocked_event_types = low(next.blocked_event_types);
+  next.blocked_sources = low(next.blocked_sources).filter((s) => SOURCE_KEYS.includes(s));
   next.trading_paused = !!next.trading_paused;
   for (const k of ["entry_start_et", "entry_end_et"] as const) {
     if (!/^\d{1,2}:\d{2}$/.test(String(next[k])) || hm(next[k]) < hm("09:30") || hm(next[k]) > hm("16:00")) {
@@ -145,9 +149,14 @@ export function mergeRules(current: Rules, change: Partial<Rules>): { next: Rule
 
 // ------------------------------------------------------------------ entry
 
+/** The news sources the system follows (labels in lib/news.ts). */
+export const SOURCE_KEYS = ["benzinga", "globenewswire", "prnewswire"];
+
 export type EntryInput = {
   rules: Rules;
   ticker: string;
+  /** Source of the news behind the signal. */
+  source?: string;
   direction: string;
   confidence: number;
   trustWeight: number;
@@ -191,6 +200,7 @@ export function decideEntry(x: EntryInput): EntryDecision {
   add("Ticker allowed", !r.blocked_tickers.includes(x.ticker) && (!r.allowed_tickers || r.allowed_tickers.includes(x.ticker)), r.blocked_tickers.includes(x.ticker) ? `${x.ticker} is blocked` : r.allowed_tickers && !r.allowed_tickers.includes(x.ticker) ? `${x.ticker} is not on the allowed list` : "Not restricted");
   const sec = (x.sector ?? "other").toLowerCase();
   add("Sector allowed", !r.blocked_sectors.includes(sec) && (!r.allowed_sectors || r.allowed_sectors.includes(sec)), `Sector: ${sec}`);
+  add("Source allowed", !x.source || !(r.blocked_sources ?? []).includes(x.source), x.source ? `Source: ${x.source}` : "Source not given");
   add("Event type allowed", !r.blocked_event_types.includes(x.eventType), `Event: ${x.eventType}`);
   add("One trade per stock", !x.alreadyTrading, x.alreadyTrading ? `Already holding/ordering ${x.ticker}` : "No open trade in this stock");
   add("Tradable asset", !!x.asset && x.asset.tradable && x.asset.status === "active" && x.asset.fractionable && /NYSE|NASDAQ|ARCA|AMEX|BATS/i.test(x.asset.exchange),
@@ -217,8 +227,14 @@ export function decideEntry(x: EntryInput): EntryDecision {
 
 // ------------------------------------------------------------------ exits
 
-/** The last trading day a position may still be held: entry day + (maxHold − 1) trading days, never past the pilot's end. */
+/**
+ * The last trading day a position may still be held: entry day + (maxHold − 1) trading days, never past the
+ * Friday of the entry's week (each rolling week ends with nothing held, so the brief's 14–18 Dec week is
+ * complete on its own) and never past the pilot's end.
+ */
 export function deadlineFor(entryDate: string, tradingDays: string[], maxHold: number, pilotEnd: string = HARD.pilotEndDate): string {
+  const weekEnd = weekOf(entryDate).end;
+  if (weekEnd < pilotEnd) pilotEnd = weekEnd;
   const days = [...new Set(tradingDays)].sort();
   let i = days.indexOf(entryDate);
   if (i < 0) i = days.findIndex((d) => d > entryDate); // entered on a non-trading day: count from the next one

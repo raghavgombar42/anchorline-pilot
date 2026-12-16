@@ -160,6 +160,7 @@ export const RULE_PARAMS: Record<string, string> = {
   blocked_sectors: `string[] from: ${SECTORS.join(", ")}`,
   allowed_sectors: "string[] or null; if set, ONLY these sectors",
   blocked_event_types: `string[] from: ${EVENT_TYPES.join(", ")}`,
+  blocked_sources: "string[] of news sources NOT to trade on, from: benzinga (Benzinga news wire via Alpaca), globenewswire, prnewswire (both are company press-release wires). E.g. 'only trade on company press releases' = [\"benzinga\"]",
   trading_paused: "boolean, true = no new trades at all",
   entry_start_et: "HH:MM US Eastern, earliest time for new trades",
   entry_end_et: "HH:MM US Eastern, latest time for new trades",

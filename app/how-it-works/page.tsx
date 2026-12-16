@@ -198,7 +198,7 @@ export default async function How() {
             <li className="rounded-lg border border-line bg-ivory/60 px-3 py-2">Paper account only: the trading URL is a constant, keys must be paper keys, the account must be a paper account</li>
             <li className="rounded-lg border border-line bg-ivory/60 px-3 py-2">No margin and no short selling; at least {HARD.minCashPct}% cash always</li>
             <li className="rounded-lg border border-line bg-ivory/60 px-3 py-2">No single stock above {HARD.maxPositionPct}% of the portfolio, checked at order time and every minute</li>
-            <li className="rounded-lg border border-line bg-ivory/60 px-3 py-2">Every position sold within {HARD.maxHoldTradingDays} trading days; flat by the {HARD.pilotEndDate} close</li>
+            <li className="rounded-lg border border-line bg-ivory/60 px-3 py-2">Every position sold within {HARD.maxHoldTradingDays} trading days, and never over a weekend: every Friday ends with nothing held</li>
           </ul>
         </Card>
       </div>
