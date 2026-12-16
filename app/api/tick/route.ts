@@ -9,7 +9,9 @@ export const maxDuration = 60;
 async function handle(req: Request) {
   if (!authorisedCron(req)) return json({ ok: false, message: "Not authorised." }, 401);
   try {
-    const report = await tick(await db());
+    const ua = req.headers.get("user-agent") ?? "";
+    const source = /pg_net/i.test(ua) ? "pg_cron" : /curl/i.test(ua) ? "github" : /vercel-cron/i.test(ua) ? "vercel_cron" : "manual";
+    const report = await tick(await db(), new Date(), source);
     return json({ ok: true, ...report });
   } catch (e) {
     console.error("tick failed", e);

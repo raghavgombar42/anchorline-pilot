@@ -203,6 +203,18 @@ create table if not exists al_leases (
   until timestamptz not null default now()
 );
 
+alter table al_snapshots add column if not exists spy numeric;
+
+create table if not exists al_ticks (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  source text,
+  ms integer,
+  ok boolean,
+  steps jsonb
+);
+create index if not exists al_ticks_at on al_ticks(at);
+
 create table if not exists al_kv (
   k text primary key,
   v jsonb not null,

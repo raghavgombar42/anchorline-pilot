@@ -31,3 +31,12 @@ Where the brief is ambiguous, the safer reading is chosen and written down here.
 | 25 | Trade timestamps: the lease, outbox retry and tick all use the tick's own clock | Found in testing: mixing wall-clock and tick time made ticks skip. |
 | 26 | /how-it-works is a component map: Input / AI / Code / Output, with only the two true model steps (news reader, email → rules parser) in the AI column, a feedback-loop diagram plus the last real trust updates, and a feed-loop table (cadence, dedupe, retry/backoff, failure) | Mid-term component-map feedback. |
 | 27 | Design review uses a local DEMO database (`scripts/seed-demo.ts`, banner "DEMO DATA" shown); production never sets DEMO and reads only the live tables | Lets the UI be reviewed before keys exist, without fake data ever reaching the live dashboard. |
+
+## 28. Rolling weeks after the 14–18 Dec window (16 Dec)
+The brief's test window was 14–18 Dec; the submission deadline moved to 16 Dec with no change to the window, and Mon 14 Dec was missed. Raghav chose to keep the system running in rolling Monday–Friday weeks to 31 Dec (`PILOT_END`, env-overridable). Every page and email says the 14 Dec day was missed. `/weeks` reports each week on its own (start→end value, S&P 500 same days, trades, win rate, worst fall, AI cost), so the brief's week can still be judged alone.
+
+## 29. Margin and shorting switched off on the account itself (16 Dec)
+Code already refused shorts and kept a cash floor. As a second line of defence the Alpaca paper account is set to margin multiplier 1 and `no_shorting: true` through the account configurations API (`scripts/lock-account.ts`). `/health` reads both back from the broker on every visit.
+
+## 30. Benchmark, readiness verdict and compliance board (16 Dec)
+Ideas taken from a classmate's dashboard, built independently here: S&P 500 (SPY, Alpaca IEX feed) measured from the close before the first live session; a rules-based "Ready for real money?" verdict (≥20 trades, zero breaches, links on every trade, beat the S&P 500, worst fall <5%, no clock gap >10 min in market hours), which is evidence and not advice; a live compliance board; tick history; self-test page; pre-market brief; sources ledger with "considered, not used"; costs with named assumptions; INR at the ECB reference rate (Frankfurter).

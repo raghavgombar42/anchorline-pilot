@@ -7,7 +7,7 @@ import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMa
 import { fetchAll, SOURCES, type Story } from "./news";
 import { buildReport, ruleChangeReply, karthikOtherReply } from "./report";
 import { DEFAULT_RULES, NEW_TRUST, decideEntry, decideExit, deadlineFor, mergeRules, trimAmount, updateTrust, type Rules, type Trust } from "./rules";
-import { et, PILOT_END, PILOT_START } from "./time";
+import { et, LIVE_FROM, PILOT_END, PILOT_START } from "./time";
 import { FAMILIES } from "./families";
 
 // The pilot: everything that touches the database, the broker and the mailbox, in one tick.
@@ -81,7 +81,7 @@ async function market(db: Db, now: Date): Promise<Market> {
 // ------------------------------------------------------------------ the tick
 
 const TICK_T0 = { v: 0 };
-export async function tick(db: Db, now = new Date()): Promise<Record<string, unknown>> {
+export async function tick(db: Db, now = new Date(), source = "manual"): Promise<Record<string, unknown>> {
   TICK_T0.v = Date.now();
   const holder = randomUUID();
   await db.q(`insert into al_leases (name, holder, until) values ('tick', null, $1) on conflict do nothing`, [new Date(now.getTime() - 1000)]);
@@ -122,6 +122,10 @@ export async function tick(db: Db, now = new Date()): Promise<Record<string, unk
     }
     if (mailConfigured()) await step("outbox", () => sendOutbox(db, now));
     await kvSet(db, "last_tick", { ...rep, at: now.toISOString() });
+    // Tick history for the health page and the "no missed ticks" readiness check.
+    const ok = !Object.values(rep).some((v) => v && typeof v === "object" && "error" in (v as object));
+    await db.q(`insert into al_ticks (at, source, ms, ok, steps) values ($1,$2,$3,$4,$5::text::jsonb)`, [now, source, Date.now() - TICK_T0.v, ok, JSON.stringify(rep)]).catch(() => {});
+    if (now.getUTCMinutes() === 7) await db.q(`delete from al_ticks where at < $1`, [new Date(now.getTime() - 21 * 86400_000)]).catch(() => {});
   } finally {
     await db.q(`update al_leases set until = $2 where name = 'tick' and holder = $1`, [holder, new Date(now.getTime() - 1000)]);
   }
@@ -195,10 +199,34 @@ async function refreshPortfolio(db: Db, now: Date) {
   const acct = { equity: +a.equity, last_equity: +a.last_equity, cash: +a.cash, buying_power: +a.buying_power, long_market_value: +a.long_market_value, account: `${a.account_number.slice(0, 4)}…`, status: a.status, at: now.toISOString() };
   await kvSet(db, "account", acct);
   await kvSet(db, "positions", ps.map((p) => ({ symbol: p.symbol, qty: +p.qty, avg: +p.avg_entry_price, price: +p.current_price, value: +p.market_value, pl: +p.unrealized_pl, plpc: +p.unrealized_plpc * 100, side: p.side })));
+  // Largest single position ever seen (compliance board / readiness).
+  const top = ps.reduce((m, p) => (+p.market_value / acct.equity > m.pct / 100 ? { pct: (+p.market_value / acct.equity) * 100, symbol: p.symbol } : m), { pct: 0, symbol: "" });
+  const seen = (await kvGet<{ pct: number }>(db, "max_weight_seen"))?.v;
+  if (!seen || top.pct > seen.pct) await kvSet(db, "max_weight_seen", { ...top, at: now.toISOString() });
+  if (ps.some((p) => p.side !== "long" || +p.qty < 0) || acct.cash < 0) await log(db, "breach", `Account check failed: ${acct.cash < 0 ? "negative cash" : "a short position"}`);
   const [last] = await db.q(`select at from al_snapshots order by at desc limit 1`);
-  if (!last || now.getTime() - new Date(last.at).getTime() >= 5 * MIN - 5000)
-    await db.q(`insert into al_snapshots (at, equity, cash, long_value, open_positions) values ($1,$2,$3,$4,$5) on conflict do nothing`, [now, acct.equity, acct.cash, acct.long_market_value, ps.length]);
+  if (!last || now.getTime() - new Date(last.at).getTime() >= 5 * MIN - 5000) {
+    const spy = await alp.snapshots(["SPY"]).then((x) => x.SPY?.price ?? null).catch(() => null);
+    await db.q(`insert into al_snapshots (at, equity, cash, long_value, open_positions, spy) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [now, acct.equity, acct.cash, acct.long_market_value, ps.length, spy]);
+    await refreshContext(db, now);
+  }
   return { equity: acct.equity, cash: acct.cash, positions: ps.length };
+}
+
+/** Benchmark base (SPY close before the first live session) and the USD→INR rate; refreshed at most every 6 h, never fatal. */
+async function refreshContext(db: Db, now: Date) {
+  const base = await kvGet(db, "spy_base");
+  if (!base) {
+    const bars = await alp.dailyBars("SPY", "2026-12-07").catch(() => []);
+    const prior = bars.filter((b) => b.date < LIVE_FROM).pop();
+    if (prior) await kvSet(db, "spy_base", { date: prior.date, close: prior.close, feed: "iex" });
+  }
+  const fx = await kvGet(db, "fx");
+  if (!fx || now.getTime() - fx.at.getTime() > 6 * 3600_000) {
+    const r = await fetch("https://api.frankfurter.app/latest?from=USD&to=INR", { signal: AbortSignal.timeout(8000) }).then((x) => x.json()).catch(() => null);
+    const rate = Number(r?.rates?.INR);
+    if (rate > 50 && rate < 200) await kvSet(db, "fx", { inr: rate, date: r.date, source: "Frankfurter (ECB reference rate)" });
+  }
 }
 
 // ------------------------------------------------------------------ exits + trims

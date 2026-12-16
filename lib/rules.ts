@@ -1,3 +1,4 @@
+import { PILOT_END } from "./time";
 // The pilot's rules, as pure functions. "AI reads, code decides": nothing in this file calls a
 // model, a broker or a database, so every rule is unit-tested (tests/rules.test.ts).
 
@@ -70,7 +71,7 @@ export const HARD = {
   maxHoldTradingDays: 3,
   minCashPct: 5,
   maxOpenPositions: 15,
-  pilotEndDate: "2026-12-18",
+  pilotEndDate: PILOT_END,
   minOrderUsd: 200,
 } as const;
 
@@ -180,7 +181,7 @@ export function decideEntry(x: EntryInput): EntryDecision {
   const add = (rule: string, pass: boolean, detail: string) => checks.push({ rule, pass, detail });
   const eff = round2(clamp(x.confidence * x.trustWeight, 0, 1));
 
-  add("Pilot running", x.inPilot && !r.trading_paused, r.trading_paused ? "Trading paused by Karthik's rule change" : x.inPilot ? "Trading day inside 14–18 Dec" : "Outside the pilot window");
+  add("Pilot running", x.inPilot && !r.trading_paused, r.trading_paused ? "Trading paused by Karthik's rule change" : x.inPilot ? `Trading day inside the pilot (to ${PILOT_END})` : "Outside the pilot window");
   add("Market open", x.marketOpen, x.marketOpen ? "US market is open" : "US market closed");
   const t0 = hm(r.entry_start_et), t1 = hm(r.entry_end_et);
   add("Entry window", x.nowEtMin >= t0 && x.nowEtMin <= t1 && x.minutesToClose >= 30, `New trades only ${r.entry_start_et}–${r.entry_end_et} ET (and ≥30 min before close)`);

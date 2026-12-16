@@ -5,6 +5,8 @@ import { BlurText, Reveal } from "@/components/motion-kit";
 import { Card, Empty, EquityChart, Pct, Pill, Progress20 } from "@/components/ui";
 import { SOURCES } from "@/lib/news";
 import { daysLeft, overview, type Overview } from "@/lib/queries";
+import { inr, insights } from "@/lib/insights";
+import { ComplianceBoard, ReadinessCard } from "@/components/insight-cards";
 import { rulesLines } from "@/lib/report";
 import { db } from "@/lib/server";
 import { fmtIst, pct, usd } from "@/lib/time";
@@ -31,7 +33,9 @@ function blotterRows(o: Overview): BlotterTrade[] {
 const NAV = [["overview", "Overview"], ["trades", "Trades"], ["rules", "Rules"], ["learning", "Learning"], ["cost", "Cost"], ["mail", "Mailbox"], ["screening", "Screening"], ["log", "Log"]];
 
 export default async function KarthikView() {
-  const o = await overview(await db());
+  const d = await db();
+  const o = await overview(d);
+  const i = await insights(d, o);
   const s = o.stats;
   const desk = process.env.DESK_EMAIL || "desk address set at go-live";
   return (
@@ -41,12 +45,13 @@ export default async function KarthikView() {
         <div className="hero-grain" />
         <div className="relative">
           <div className="flex flex-wrap items-center gap-3 text-[11.5px] font-medium uppercase tracking-[0.16em] text-brass">
-            <span>Karthik · investment head</span><span className="h-px w-8 bg-brass/50" /><span className="text-paper/60">Pilot 14–18 Dec 2026 · paper account</span>
+            <span>Karthik · investment head</span><span className="h-px w-8 bg-brass/50" /><span className="text-paper/60">Pilot from 15 Dec 2026 · rolling weeks · paper account</span>
           </div>
           <BlurText text="Every trade, the news behind it, and why." className="mt-3 max-w-3xl font-display text-[36px] leading-[1.05] sm:text-[52px]" />
           <p className="mt-3 max-w-2xl text-[15px] text-paper/70">AI reads company news and filings; code applies the committee&apos;s rules before any order. It runs on its own every US trading day, and every decision is kept below.</p>
-          <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-paper/10 sm:grid-cols-5">
-            <HeroNum label="Portfolio value" value={usd(s.equity, 0)} sub={`${pct(s.ret)} vs $100,000`} tone={s.ret} />
+          <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-paper/10 sm:grid-cols-3 lg:grid-cols-6">
+            <HeroNum label="Portfolio value" value={usd(s.equity, 0)} sub={`${pct(s.ret)} vs $100,000${i.fx ? ` · ${inr(s.equity, i.fx)}` : ""}`} tone={s.ret} />
+            <HeroNum label="vs S&P 500" value={i.bench.excess == null ? "—" : `${i.bench.excess >= 0 ? "+" : ""}${i.bench.excess.toFixed(2)}`} unit={i.bench.excess == null ? undefined : "pts"} sub={i.bench.spyRet == null ? "from the first snapshot" : `S&P 500 ${pct(i.bench.spyRet)} same period`} tone={i.bench.excess ?? 0} />
             <HeroNum label="Completed trades" value={`${s.done}`} unit="/ 20" sub={`${s.open} open now`} />
             <HeroNum label="Win rate" value={s.winRate == null ? "—" : `${s.winRate.toFixed(0)}%`} sub={`${s.wins} won · ${s.done - s.wins} lost`} />
             <HeroNum label="Realised P&L" value={`${s.realized > 0 ? "+" : ""}${usd(s.realized, 0)}`} sub="from closed trades" tone={s.realized} />
@@ -66,7 +71,7 @@ export default async function KarthikView() {
         <Card kicker="Target" title="Toward 20 completed trades">
           <div className="flex items-baseline gap-2"><span className="font-display text-[44px] leading-none text-navy tabular">{s.done}</span><span className="text-ink-3">of 20 · {s.open} open</span></div>
           <div className="mt-3"><Progress20 done={s.done} open={s.open} /></div>
-          <p className="mt-3 text-[12.5px] text-ink-2">Quality first: a buy must pass every check. Pacing then spreads entries (≤{o.rules.max_new_trades_per_day} a day, ≤2 a minute) so trades opened up to Fri still close by the 18 Dec close.</p>
+          <p className="mt-3 text-[12.5px] text-ink-2">Quality first: a buy must pass every check. Pacing then spreads entries (≤{o.rules.max_new_trades_per_day} a day, ≤2 a minute) and every trade is sold within 3 trading days. The brief asked for 20 by 18 Dec; the pilot then continues in rolling weeks (see Weekly).</p>
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4 text-[13px]">
             <div><dt className="text-ink-3">News read</dt><dd className="tabular text-[20px] text-navy">{o.news.read.toLocaleString()}</dd></div>
             <div><dt className="text-ink-3">Possible buys flagged</dt><dd className="tabular text-[20px] text-navy">{o.signals.length}</dd></div>
@@ -74,6 +79,11 @@ export default async function KarthikView() {
             <div><dt className="text-ink-3">Worst trade</dt><dd>{s.worst ? <><b className="font-mono">{s.worst.ticker}</b> <Pct v={s.worst.pnl_pct} /></> : "—"}</dd></div>
           </dl>
         </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_1.25fr]">
+        <ReadinessCard i={i} />
+        <ComplianceBoard i={i} />
       </div>
 
       <div id="trades" className="scroll-mt-36">

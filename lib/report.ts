@@ -61,6 +61,13 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
   L.push(`Note: ${MISSED_DAY_NOTE}`, ``);
   L.push(`PORTFOLIO`);
   L.push(`• Value: ${usd(equity, 2)} vs ${usd(START_EQUITY)} at the start (${pct(ret)})`);
+  const [spyB] = await db.q(`select v from al_kv where k = 'spy_base'`);
+  const [spyL] = await db.q(`select spy from al_snapshots where spy is not null order by at desc limit 1`);
+  const sb = spyB ? J(spyB.v) : null;
+  if (sb?.close && spyL?.spy) {
+    const sr = ((Number(spyL.spy) - sb.close) / sb.close) * 100;
+    L.push(`• S&P 500 (SPY) over the same period: ${pct(sr)} · Anchorline ${ret - sr >= 0 ? "ahead by" : "behind by"} ${Math.abs(ret - sr).toFixed(2)} pts`);
+  }
   L.push(`• Cash: ${usd(acct?.cash, 0)} · Invested: ${usd(acct?.long_market_value, 0)} · Open positions: ${positions.length}`);
   L.push(`• Completed trades (bought and sold): ${stats.done} of the 20 needed · Won ${stats.wins}, lost ${stats.done - stats.wins} · Realised P&L ${usd(stats.realized, 2)}`, ``);
 

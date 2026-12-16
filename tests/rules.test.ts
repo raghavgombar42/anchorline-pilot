@@ -77,7 +77,7 @@ describe("entry: quality gate", () => {
 
 describe("3-trading-day exit (calendar, not wall clock)", () => {
   it("Mon entry → Wed deadline", () => expect(deadlineFor("2026-12-14", DAYS, 3)).toBe("2026-12-16"));
-  it("Thu entry → capped at the pilot end Fri", () => expect(deadlineFor("2026-12-17", DAYS, 3)).toBe("2026-12-18"));
+  it("Thu entry → capped at the pilot end Fri", () => expect(deadlineFor("2026-12-17", DAYS, 3, "2026-12-18")).toBe("2026-12-18"));
   it("weekends don't count: Thu 10 Dec → Mon 14 Dec", () => expect(deadlineFor("2026-12-10", DAYS, 3, "2026-12-31")).toBe("2026-12-14"));
   it("hold of 1 = same day", () => expect(deadlineFor("2026-12-15", DAYS, 1)).toBe("2026-12-15"));
   const ex = { rules: DEFAULT_RULES, entryPrice: 100, price: 100, today: "2026-12-16", deadline: "2026-12-16", nowEtMin: 600, minutesToClose: 300 };

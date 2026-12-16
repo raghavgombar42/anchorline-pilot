@@ -61,6 +61,13 @@ export async function account(): Promise<Account> {
   paperChecked = true;
   return a;
 }
+export type AccountConfig = { max_margin_multiplier: string; no_shorting: boolean; dtbp_check?: string; trade_confirm_email?: string };
+/** Account-level guard: margin multiplier 1 (no borrowing) and shorting disabled, set on the paper account itself. */
+export const accountConfig = () => trade<AccountConfig>("/v2/account/configurations");
+export async function lockAccount(): Promise<AccountConfig> {
+  await account(); // paper check first
+  return trade<AccountConfig>("/v2/account/configurations", { method: "PATCH", body: JSON.stringify({ max_margin_multiplier: "1", no_shorting: true }) });
+}
 export const clock = () => trade<Clock>("/v2/clock");
 export const calendar = (start: string, end: string) => trade<CalDay[]>(`/v2/calendar?start=${start}&end=${end}`);
 export const positions = () => trade<Position[]>("/v2/positions");
@@ -112,6 +119,12 @@ export async function snapshots(symbols: string[]): Promise<Record<string, Snaps
     };
   }
   return out;
+}
+
+/** Daily closing prices (IEX feed), oldest first. Used for the S&P 500 (SPY) benchmark. */
+export async function dailyBars(symbol: string, start: string): Promise<{ date: string; close: number }[]> {
+  const j = await data<{ bars?: { t: string; c: number }[] }>(`/v2/stocks/${encodeURIComponent(symbol)}/bars?timeframe=1Day&start=${start}&feed=iex&limit=60&adjustment=raw`);
+  return (j?.bars ?? []).map((b) => ({ date: b.t.slice(0, 10), close: Number(b.c) }));
 }
 
 export type AlpacaNews = { id: number; headline: string; summary: string; url: string; symbols: string[]; source: string; author: string; created_at: string; updated_at: string };

@@ -72,6 +72,7 @@ function tradeRow(t: Row) {
     trade_date: t.trade_date ? String(t.trade_date instanceof Date ? t.trade_date.toISOString() : t.trade_date).slice(0, 10) : null,
     deadline_date: t.deadline_date ? String(t.deadline_date instanceof Date ? t.deadline_date.toISOString() : t.deadline_date).slice(0, 10) : null,
     exit_reason: t.exit_reason, exit_client_id: t.exit_client_id, exit_order_id: t.exit_order_id, exit_price: n(t.exit_price), closed_at: t.closed_at, pnl: n(t.pnl), pnl_pct: n(t.pnl_pct),
+    exit_date: t.closed_at ? et(new Date(t.closed_at)).date : null,
     created_at: t.created_at, signal_id: t.signal_id, story_id: t.story_id,
   };
 }
