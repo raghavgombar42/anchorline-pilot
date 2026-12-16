@@ -437,7 +437,12 @@ async function maybeReport(db: Db, m: Market, now: Date) {
 async function processInbox(db: Db) {
   const last = await kvGet(db, "inbox_checked_at");
   if (last && Date.now() - last.at.getTime() < 50_000) return "fresh";
-  const mails = await fetchUnread(4, 15);
+  // Already-handled emails are skipped by Message-ID, so an email someone opened on their phone is still acted on.
+  const mails = await fetchUnread(4, 15, async (ids) => {
+    if (!ids.length) return new Set<string>();
+    const rows = await db.q(`select message_id from al_inbound where message_id = any($1::text[]) and kind not in ('processing', 'retry')`, [ids]);
+    return new Set(rows.map((r) => String(r.message_id)));
+  });
   await kvSet(db, "inbox_checked_at", new Date().toISOString());
   const seen: { folder: string; uid: number; rescue?: boolean }[] = [];
   const out: string[] = [];

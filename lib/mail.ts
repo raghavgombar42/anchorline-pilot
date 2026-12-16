@@ -66,7 +66,13 @@ async function spamFolder(client: any): Promise<string | null> {
  * 7 of 13 automated test emails in Spam although SPF/DKIM/DMARC passed, and a build that read only the
  * inbox never saw them. Messages are NOT marked read here: the caller does that after recording them.
  */
-export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
+/**
+ * `done` receives the Message-IDs found and returns those already handled. In alias mode the search does
+ * not depend on Gmail's read/unread flag: Gmail marks self-sent mail as read on arrival, and on a personal
+ * inbox the owner may open Karthik's email on their phone before the next check. What has been handled is
+ * tracked in the database instead, so an email that was opened by a person is still acted on.
+ */
+export async function fetchUnread(sinceDays = 4, max = 20, done: (ids: string[]) => Promise<Set<string>> = async () => new Set()): Promise<MailIn[]> {
   const { simpleParser } = await import("mailparser");
   const client = await imap();
   await client.connect();
@@ -80,9 +86,12 @@ export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
       try {
         const since = new Date(Math.max(Date.now() - sinceDays * 86400_000, MAIL_FLOOR.getTime()));
         const karthik = normEmail(process.env.KARTHIK_EMAIL ?? "squad_1@pg27.mesaschool.co");
-        const query: Record<string, unknown> = { seen: false, since };
-        if (deskAlias()) query.or = [{ to: deskAlias() }, { from: karthik }];
-        const uids = (await client.search(query, { uid: true })) || [];
+        const query: Record<string, unknown> = deskAlias() ? { since, or: [{ to: deskAlias() }, { from: karthik }] } : { seen: false, since };
+        const all = ((await client.search(query, { uid: true })) || []).slice(-60);
+        const ids = new Map<number, string>();
+        if (all.length) for await (const m of client.fetch(all.join(","), { envelope: true }, { uid: true })) ids.set(m.uid, m.envelope?.messageId ?? `uid-${folder}-${m.uid}@desk`);
+        const handled = await done([...ids.values()]);
+        const uids = all.filter((u) => !handled.has(ids.get(u) ?? ""));
         for (const uid of uids.slice(-max)) {
           const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
           if (!msg || !msg.source) continue;

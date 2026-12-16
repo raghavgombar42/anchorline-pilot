@@ -38,8 +38,12 @@ export async function GET() {
   }
   if (mailConfigured()) {
     try {
-      await within(imapLogin(), 8000, "mailbox login");
-      out.email = "connected (IMAP + SMTP app password)";
+      // The clock reads the mailbox every minute; a read in the last 5 minutes proves the login. Only otherwise log in now.
+      const d = await db();
+      const [r] = await d.q(`select at from al_kv where k = 'inbox_checked_at'`);
+      const age = r ? (Date.now() - new Date(r.at).getTime()) / 1000 : Infinity;
+      if (age > 300) await within(imapLogin(), 12000, "mailbox login");
+      out.email = age <= 300 ? `connected (mailbox read ${Math.round(age)}s ago; IMAP + SMTP app password)` : "connected (IMAP + SMTP app password)";
     } catch (e) {
       ok = false;
       out.email = { status: "error", error: scrub(e) };
