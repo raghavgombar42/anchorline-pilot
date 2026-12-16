@@ -20,7 +20,7 @@ function blotterRows(o: Overview): BlotterTrade[] {
     const p = o.positions.find((x) => x.symbol === t.ticker && t.status !== "closed");
     const l = o.trustHist.find((h) => h.trade_id === t.id);
     return {
-      id: t.id, ticker: t.ticker, source: t.source, sourceLabel: SOURCES[t.source]?.label ?? t.source, headline: t.headline, url: t.url, newsAt: iso(t.news_at),
+      id: t.id, ticker: t.ticker, source: t.source, sourceLabel: SOURCES[t.source]?.label ?? t.source, headline: t.headline, url: t.url, altUrl: t.alt_url, altNote: t.alt_note, newsAt: iso(t.news_at),
       eventType: String(t.event_type ?? "other"), thesis: t.thesis, reason: t.reason, confidence: t.confidence, trust: t.trust_at_entry, score: t.effective_score,
       rulesVersion: t.rules_version, checks: t.checks, status: t.status, notional: t.notional, qty: t.qty, entryPrice: t.entry_price, openedAt: iso(t.opened_at ?? t.created_at),
       deadline: t.deadline_date, daysLeft: daysLeft(t.deadline_date, o.calendar.today, o.calendar.tradingDays), exitReason: t.exit_reason, exitPrice: t.exit_price,
@@ -106,12 +106,20 @@ export default async function KarthikView() {
             <div className="mt-4 rounded-xl border border-line bg-ivory/70 p-3 text-[12.5px] text-ink-2">
               <b className="text-ink">Hard limits no email can loosen:</b> paper account only · no margin · no short selling · no stock above 10% · sold within 3 trading days and by Friday's close · ≥5% cash. A conflicting email is held to the stricter rule, and the reply says why.
             </div>
+            {o.scheduled.length > 0 && (
+              <div className="mt-4 rounded-xl border border-brass/40 bg-brass/5 p-3 text-[12.5px] text-ink-2">
+                <b className="text-ink">Scheduled by Karthik, not in force yet:</b>
+                <ul className="mt-1.5 space-y-1">
+                  {o.scheduled.map((s) => <li key={s.id}>{fmtIst(s.due_at)} · {s.kind === "end" ? "ends" : "starts"}: {s.summary}</li>)}
+                </ul>
+              </div>
+            )}
             <h3 className="mt-5 text-[11.5px] font-medium uppercase tracking-[0.12em] text-ink-3">Change log</h3>
             <ol className="relative mt-3 space-y-4 border-l border-line-2 pl-5">
               {o.rulesHistory.map((r) => (
                 <li key={r.version} className="relative">
-                  <span className={`absolute -left-[26px] top-1 size-2.5 rounded-full ring-4 ring-paper ${r.origin === "email" ? "bg-brass" : "bg-navy"}`} />
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3"><Pill tone={r.origin === "email" ? "brass" : "quiet"}>v{r.version}</Pill>{r.origin === "email" ? "From Karthik's email" : "Pilot start"} · in force since {fmtIst(r.created_at)}</div>
+                  <span className={`absolute -left-[26px] top-1 size-2.5 rounded-full ring-4 ring-paper ${r.origin === "email" || r.origin === "scheduled" ? "bg-brass" : "bg-navy"}`} />
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3"><Pill tone={r.origin === "email" ? "brass" : "quiet"}>v{r.version}</Pill>{r.origin === "email" ? "From Karthik's email" : r.origin === "scheduled" ? "Karthik's scheduled change" : "Pilot start"} · in force since {fmtIst(r.created_at)}</div>
                   <div className="mt-1 text-[13.5px] text-ink">{r.summary}</div>
                   {r.refused?.length ? <div className="mt-1 text-[12px] text-warn">Held to hard limits: {r.refused.map((x: { param: string; asked: unknown; applied: unknown }) => `${x.param} (asked ${x.asked}, applied ${x.applied})`).join("; ")}</div> : null}
                 </li>

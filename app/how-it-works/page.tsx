@@ -58,7 +58,7 @@ export default async function How() {
   const label = (s: string) => SOURCES[s]?.label.split(" (")[0] ?? s;
 
   const input: Node[] = [
-    { name: "News feeds (3 sources)", detail: Object.values(SOURCES).map((s) => s.label.split(" (")[0]).join(" · ") + ". The system picked them; trust per source is learned.", live: `${o.news.total} stories pulled` },
+    { name: `News feeds (${Object.keys(SOURCES).length} sources)`, detail: Object.values(SOURCES).map((s) => s.label.split(" (")[0]).join(" · ") + ". The system picked them; trust per source is learned.", live: `${o.news.total} stories pulled` },
     { name: "Karthik's emails", detail: "Desk inbox, INBOX and Spam. Only his exact, authenticated address can change rules; everything else is data.", live: `${karthikMail} from Karthik · ${ignoredMail} not acted on` },
     { name: "Alpaca paper account", detail: "Cash, equity, positions, orders and the trading calendar (company data).", live: o.acct ? `${usd(o.stats.equity)} · ${o.positions.length} positions` : "connects at go-live" },
     { name: "Family records", detail: "14 families and their share of the pool, used for the family view.", live: `${o.families.length} families · ${shareSum.toFixed(0)}% allocated` },

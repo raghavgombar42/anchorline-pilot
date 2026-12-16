@@ -107,10 +107,13 @@ describe("trim a winner that drifts over the cap", () => {
 
 describe("source trust learning", () => {
   it("starts neutral", () => expect(trustWeight(NEW_TRUST)).toBe(1));
+  it("one loss is a nudge, not a verdict", () => expect(updateTrust(NEW_TRUST, -4.55).weight).toBeGreaterThan(0.8));
   it("losses lower trust, wins raise it", () => {
     let t = NEW_TRUST;
     for (let i = 0; i < 3; i++) t = updateTrust(t, -2);
-    expect(t.weight).toBeLessThan(0.7);
+    expect(t.weight).toBeLessThan(0.75);
+    for (let i = 0; i < 3; i++) t = updateTrust(t, -2);
+    expect(t.weight).toBeLessThan(0.6); // a source that keeps losing keeps falling
     let w = NEW_TRUST;
     for (let i = 0; i < 3; i++) w = updateTrust(w, 2);
     expect(w.weight).toBeGreaterThan(1.2);

@@ -18,6 +18,7 @@ export async function overview(db: Db) {
   const cancelled = await db.q(`select count(*)::int n from al_trades where status = 'cancelled'`);
   const snaps = (await db.q(`select at, equity from al_snapshots order by at`)).map((r) => ({ at: new Date(r.at).toISOString(), equity: Number(r.equity) }));
   const rulesRows = await db.q(`select version, params, origin, summary, refused, created_at, email_id from al_rules order by version desc`);
+  const scheduled = await db.q(`select id, due_at, changes, summary, kind from al_rule_schedule where done_at is null order by due_at`).catch(() => [] as Row[]);
   const rules: Rules = rulesRows.length ? { ...DEFAULT_RULES, ...J(rulesRows[0].params) } : DEFAULT_RULES;
   const trust = await db.q(`select * from al_source_trust order by weight desc, source`);
   const trustHist = await db.q(`select * from al_trust_history order by at`);
@@ -46,6 +47,7 @@ export async function overview(db: Db) {
 
   return {
     acct, positions, trades, snaps, rules, rulesHistory: rulesRows.map((r): Row => ({ ...r, params: J(r.params), refused: J(r.refused) })),
+    scheduled: scheduled.map((r): Row => ({ ...r, changes: J(r.changes) })),
     trust: trust.map((t): Row => ({ ...t, weight: Number(t.weight), trades: Number(t.trades), wins: Number(t.wins), alpha: Number(t.alpha), beta: Number(t.beta), ema_ret: Number(t.ema_ret) })),
     trustHist: trustHist.map((h): Row => ({ ...h, weight_before: Number(h.weight_before), weight_after: Number(h.weight_after), pnl_pct: Number(h.pnl_pct) })),
     costs, events, inbound: inbound.map((i): Row => ({ ...i, parsed: J(i.parsed) })), outbox, families, signals,
@@ -65,7 +67,7 @@ export async function overview(db: Db) {
 export type TradeRow = ReturnType<typeof tradeRow>;
 function tradeRow(t: Row) {
   return {
-    id: String(t.id), ticker: String(t.ticker), source: String(t.source), headline: String(t.headline), url: String(t.url), news_at: t.news_at, event_type: t.event_type,
+    id: String(t.id), ticker: String(t.ticker), source: String(t.source), headline: String(t.headline), url: String(t.url), alt_url: t.alt_url ? String(t.alt_url) : null, alt_note: t.alt_note ? String(t.alt_note) : null, news_at: t.news_at, event_type: t.event_type,
     thesis: String(t.thesis), reason: String(t.reason), confidence: n(t.confidence), trust_at_entry: n(t.trust_at_entry), effective_score: n(t.effective_score),
     rules_version: n(t.rules_version), checks: (J(t.checks) ?? []) as { rule: string; pass: boolean; detail: string }[], status: String(t.status),
     entry_client_id: t.entry_client_id, entry_order_id: t.entry_order_id, notional: n(t.notional), qty: n(t.qty), entry_price: n(t.entry_price), opened_at: t.opened_at,

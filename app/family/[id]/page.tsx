@@ -74,7 +74,7 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
                 <div>
                   <div className="font-medium text-ink"><Link href={`/trade/${t.id}`} className="font-mono text-navy hover:underline">{t.ticker}</Link> — {t.status === "closed" ? "bought and sold" : t.status === "pending" ? "being bought" : "currently held"}</div>
                   <div className="text-[13px] text-ink-2">Why: {t.thesis}</div>
-                  <a href={t.url} target="_blank" rel="noreferrer" className="text-[12.5px] text-ink-3 underline underline-offset-4">Read the news: {t.headline}</a>
+                  <a href={t.url} target="_blank" rel="noreferrer" className="text-[12.5px] text-ink-3 underline underline-offset-4">Read the news: {t.headline}</a>{t.alt_url && <> · <a href={t.alt_url} target="_blank" rel="noreferrer" className="text-[12.5px] text-ink-3 underline underline-offset-4">same news, {new URL(t.alt_url).hostname.replace(/^www\./, "")}</a></>}
                 </div>
                 <div className="text-[13px] sm:text-right">
                   <div className="text-ink-3">{fmtIst(t.opened_at ?? t.created_at)}{t.closed_at ? ` → ${fmtIst(t.closed_at)}` : t.deadline_date ? ` · sell by ${fmtDay(t.deadline_date)}` : ""}</div>

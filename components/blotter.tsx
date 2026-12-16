@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 // All data arrives from the server as plain props; the drawer needs no extra request.
 
 export type BlotterTrade = {
-  id: string; ticker: string; source: string; sourceLabel: string; headline: string; url: string; newsAt: string | null; eventType: string;
+  id: string; ticker: string; source: string; sourceLabel: string; headline: string; url: string; altUrl?: string | null; altNote?: string | null; newsAt: string | null; eventType: string;
   thesis: string; reason: string; confidence: number | null; trust: number | null; score: number | null; rulesVersion: number | null;
   checks: { rule: string; pass: boolean; detail: string }[]; status: string; notional: number | null; qty: number | null;
   entryPrice: number | null; openedAt: string | null; deadline: string | null; daysLeft: number | null; exitReason: string | null;
@@ -125,6 +125,7 @@ function Drawer({ t, onClose }: { t: BlotterTrade | null; onClose: () => void })
                 <Step n={1} title="The news" at={t.newsAt}>
                   <a href={t.url} target="_blank" rel="noreferrer" className="font-medium text-navy underline decoration-line-2 underline-offset-4 hover:decoration-brass">{t.headline} ↗</a>
                   <div className="mt-1 text-[12px] text-ink-3">{t.sourceLabel}</div>
+                  {t.altUrl && <div className="mt-1.5 text-[12px] text-ink-2">Same announcement, also at: <a href={t.altUrl} target="_blank" rel="noreferrer" className="text-navy underline underline-offset-4">{new URL(t.altUrl).hostname.replace(/^www\./, "")} ↗</a>{t.altNote ? <span className="text-ink-3"> · {t.altNote}</span> : null}</div>}
                 </Step>
                 <Step n={2} title="The AI's reading">
                   <p className="text-[14px] text-ink">{t.thesis}</p>

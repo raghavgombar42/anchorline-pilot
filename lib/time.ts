@@ -28,6 +28,20 @@ export const LIVE_FROM = "2026-12-15";
 export const MISSED_DAY_NOTE = "Live from the US session of Tue 15 Dec. Mon 14 Dec (the first day of the brief's 14–18 Dec window) was missed because setup finished late; no trades were made that day. The pilot then runs in rolling weeks.";
 export const START_EQUITY = 100_000;
 
+/** The instant a US Eastern wall-clock time happens on a date (handles EST/EDT). */
+export function etAt(date: string, hhmm = "04:00"): Date {
+  const [h, m] = hhmm.split(":").map(Number);
+  for (const off of [5, 4]) {
+    const d = new Date(`${date}T${String(h + off).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`);
+    const p = et(d);
+    if (p.date === date && p.minutes === h * 60 + m) return d;
+  }
+  return new Date(`${date}T${String(h + 5).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`);
+}
+
+/** Next calendar date. */
+export const nextDate = (date: string) => new Date(Date.parse(date) + 86400_000).toISOString().slice(0, 10);
+
 export function fmtIst(d: Date | string | null | undefined, withDate = true): string {
   if (!d) return "—";
   const x = new Date(d);

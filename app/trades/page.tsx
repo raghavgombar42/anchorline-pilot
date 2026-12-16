@@ -58,7 +58,7 @@ export default async function Trades({ searchParams }: { searchParams: SP }) {
                   {rows.map((t) => (
                     <tr key={t.id} className="border-b border-line align-top hover:bg-ivory/40">
                       <td className="py-2.5 pl-5 sm:pl-6"><Link href={`/trade/${t.id}`} className="font-mono font-semibold text-navy hover:underline">{t.ticker}</Link><div className="mt-1"><StatusTrade s={t.status} /></div></td>
-                      <td className="max-w-[420px] pr-4"><a href={t.url} target="_blank" rel="noreferrer" className="text-ink hover:underline">{t.headline}</a><div className="text-[12px] text-ink-3">{SOURCES[t.source]?.label ?? t.source} · {String(t.event_type ?? "other").replace(/_/g, " ")}</div></td>
+                      <td className="max-w-[420px] pr-4"><a href={t.url} target="_blank" rel="noreferrer" className="text-ink hover:underline">{t.headline}</a>{t.alt_url && <a href={t.alt_url} target="_blank" rel="noreferrer" className="ml-1.5 text-[12px] text-navy underline">also at {new URL(t.alt_url).hostname.replace(/^www\./, "")}</a>}<div className="text-[12px] text-ink-3">{SOURCES[t.source]?.label ?? t.source} · {String(t.event_type ?? "other").replace(/_/g, " ")}</div></td>
                       <td className="whitespace-nowrap pr-3 text-ink-2">{fmtIst(t.opened_at ?? t.created_at)}</td>
                       <td className="pr-3 text-right tabular">{usd(t.notional, 0)}</td>
                       <td className="pr-3 text-right tabular">{t.effective_score?.toFixed(2) ?? "—"}</td>

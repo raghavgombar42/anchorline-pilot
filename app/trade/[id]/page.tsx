@@ -21,6 +21,7 @@ export default async function TradeTrace({ params }: { params: Promise<{ id: str
         <>
           <a href={t.url} target="_blank" rel="noreferrer" className="text-[15px] font-medium text-navy underline underline-offset-4">{t.headline}</a>
           <div className="mt-1 text-[12.5px] text-ink-3">{SOURCES[t.source]?.label ?? t.source} · published {fmtIst(t.news_at)} · tickers named: {(d.story?.symbols ?? []).join(", ") || t.ticker}</div>
+          {t.alt_url && <div className="mt-1.5 text-[12.5px] text-ink-2">Same announcement, also at: <a href={t.alt_url} target="_blank" rel="noreferrer" className="text-navy underline underline-offset-4">{new URL(t.alt_url).hostname.replace(/^www\./, "")} ↗</a>{t.alt_note ? <span className="text-ink-3"> · {t.alt_note}</span> : null}</div>}
           {d.story?.summary && <p className="mt-2 text-[13px] text-ink-2">{String(d.story.summary).slice(0, 600)}</p>}
         </>
       ),

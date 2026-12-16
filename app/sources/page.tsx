@@ -4,6 +4,8 @@ import { SOURCES } from "@/lib/news";
 import { overview } from "@/lib/queries";
 import { db } from "@/lib/server";
 import { fmtIst } from "@/lib/time";
+import { finnhubOn, fredOn, VIX_STRESS } from "@/lib/context";
+import { KNOWN_BAD_LINK_DOMAINS } from "@/lib/links";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +13,8 @@ export const dynamic = "force-dynamic";
 const NOT_USED: [string, string][] = [
   ["X / Twitter and Reddit", "Rumour and opinion move faster than facts there, and the free API access needed to read them reliably isn't available. A trade needs a link anyone can open and check."],
   ["Yahoo Finance and Google Finance pages", "No official free API; scraping breaks without warning and the pages mostly repeat wire stories already covered."],
-  ["SEC EDGAR 8-K filings", "Primary and free, but filings need company-ID → ticker mapping and are usually also announced by press release at the same time. Candidate to add if the press-release feeds miss material events."],
+  ["SEC EDGAR 8-K filings", "Primary and free, but the live feed only lists item numbers (e.g. \"Item 2.02\"), not what happened; the facts are in the company's press release, which the three wires above already carry at the same moment."],
+  ["NewsAPI, Alpha Vantage news", "Free tiers are delayed or capped (Alpha Vantage: 25 calls a day), too little for a minute-by-minute desk."],
   ["Paid terminals and newsletters", "The brief allows free tiers only."],
   ["Analyst price-target notes", "Opinions, not events. The AI is told to treat them as no-trade unless the note carries new facts."],
 ];
@@ -29,7 +32,7 @@ export default async function Sources() {
       <div data-reveal>
         <div className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-brass">Sources</div>
         <h1 className="font-display text-[40px] leading-tight text-navy">Where the news comes from, and how far it is trusted</h1>
-        <p className="max-w-3xl text-ink-2">The system follows three free sources that give a public link for every story. Each starts neutral (trust 1.0). After every closed trade, its source gains trust on a win and loses it on a loss (a Beta win/loss count plus a running average of returns), bounded between 0.3 and 1.5. A buy needs AI confidence × source trust to clear the bar, so a source that keeps losing has to bring stronger stories.</p>
+        <p className="max-w-3xl text-ink-2">The system follows four free sources that give a public link for every story. Each starts neutral (trust 1.0). After every closed trade, its source gains trust on a win and loses it on a loss (a Beta win/loss count plus a running average of returns), bounded between 0.3 and 1.5. A buy needs AI confidence × source trust to clear the bar, so a source that keeps losing has to bring stronger stories.</p>
       </div>
       <div data-reveal>
         <Card kicker="Trust ledger" title="Sources followed">
@@ -57,6 +60,16 @@ export default async function Sources() {
               </tbody>
             </table>
           </div>
+        </Card>
+      </div>
+      <div data-reveal>
+        <Card kicker="Context feeds" title="Data that can stop or shrink a trade, never start one">
+          <ul className="divide-y divide-line text-[13.5px]">
+            <li className="grid gap-1 py-2.5 sm:grid-cols-[240px_1fr_auto]"><b className="text-ink">Link check (every buy)</b><span className="text-ink-2">Before a buy, the news link is opened like a reader's browser would: it must load (HTTP 2xx) and be in English. A publisher that refuses readers is remembered and skipped. Seeded from the 16 Dec audit: {Object.keys(KNOWN_BAD_LINK_DOMAINS).join(", ")}.</span><Pill tone="up">on</Pill></li>
+            <li className="grid gap-1 py-2.5 sm:grid-cols-[240px_1fr_auto]"><b className="text-ink">Finnhub earnings calendar</b><span className="text-ink-2">No buy if the company reports earnings before the sell-by date: a result the news didn&apos;t cover could swing it either way.</span><Pill tone={finnhubOn() ? "up" : "quiet"}>{finnhubOn() ? "on" : "no key yet"}</Pill></li>
+            <li className="grid gap-1 py-2.5 sm:grid-cols-[240px_1fr_auto]"><b className="text-ink">FRED · VIX (CBOE volatility index)</b><span className="text-ink-2">When VIX closes at {VIX_STRESS} or above, markets are stressed and every new position is half size.</span><Pill tone={fredOn() ? "up" : "quiet"}>{fredOn() ? "on" : "no key yet"}</Pill></li>
+            <li className="grid gap-1 py-2.5 sm:grid-cols-[240px_1fr_auto]"><b className="text-ink">Frankfurter (ECB) USD→INR</b><span className="text-ink-2">Shows every figure in rupees for the family and Mr Anand.</span><Pill tone="up">on</Pill></li>
+          </ul>
         </Card>
       </div>
       <div data-reveal>

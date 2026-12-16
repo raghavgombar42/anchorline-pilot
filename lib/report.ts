@@ -2,7 +2,7 @@ import type { Db, Row } from "./db";
 import { J } from "./db";
 import { SOURCES } from "./news";
 import type { Rules } from "./rules";
-import {fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
+import { fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
 
 // Plain-language emails. Every number comes from the database / broker; nothing is written by the model.
 
@@ -85,11 +85,11 @@ export async function buildReport(db: Db, o: { kind: "daily" | "final"; etDate: 
     if (!sig.n && !news.n) L.push(`  (Before the pilot's first session there is nothing to report yet; the first trades can happen after today's open.)`);
   }
   for (const t of bought)
-    L.push(`• ${t.ticker} — ${usd(t.notional)} at ${usd(t.entry_price, 2)} on ${fmtIst(t.opened_at)}`, `  Why: ${t.thesis}`, `  News: ${t.headline} — ${t.url} (${SOURCES[t.source]?.label ?? t.source})`, `  Must be sold by: ${t.deadline_date ? fmtDay(String(t.deadline_date).slice(0, 10)) : "—"} close`);
+    L.push(`• ${t.ticker} — ${usd(t.notional)} at ${usd(t.entry_price, 2)} on ${fmtIst(t.opened_at)}`, `  Why: ${t.thesis}`, `  News: ${t.headline} — ${t.url} (${SOURCES[t.source]?.label ?? t.source})${t.alt_url ? `\n  Same announcement, also at: ${t.alt_url}` : ""}`, `  Must be sold by: ${t.deadline_date ? fmtDay(String(t.deadline_date).slice(0, 10)) : "—"} close`);
   L.push(``, `SOLD since the last report`);
   if (!sold.length) L.push(`• Nothing was sold.`);
   for (const t of sold)
-    L.push(`• ${t.ticker} — bought ${usd(t.entry_price, 2)}, sold ${usd(t.exit_price, 2)}: ${usd(t.pnl, 2)} (${pct(t.pnl_pct)})`, `  Why sold: ${t.exit_reason}`, `  Original news: ${t.url}`);
+    L.push(`• ${t.ticker} — bought ${usd(t.entry_price, 2)}, sold ${usd(t.exit_price, 2)}: ${usd(t.pnl, 2)} (${pct(t.pnl_pct)})`, `  Why sold: ${t.exit_reason}`, `  Original news: ${t.url}${t.alt_url ? ` (also at ${t.alt_url})` : ""}`);
   L.push(``, `STILL OPEN`);
   if (!open.length) L.push(`• No open positions.`);
   for (const t of open) {
@@ -127,10 +127,18 @@ const PARAM_LABEL: Record<string, string> = {
 };
 const show = (v: unknown) => (v === null ? "none" : Array.isArray(v) ? (v.length ? v.join(", ") : "none") : typeof v === "boolean" ? (v ? "yes" : "no") : String(v));
 
-export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyof Rules)[]; refused: { param: string; asked: unknown; applied: unknown; why: string }[]; unmapped: string[]; summary: string; version: number; closePositions: "none" | "all" | string[] }): string {
+const fmtEtIst = (d: Date) => `${d.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} ET (${fmtIst(d)})`;
+
+export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyof Rules)[]; refused: { param: string; asked: unknown; applied: unknown; why: string }[]; unmapped: string[]; summary: string; version: number; closePositions: "none" | "all" | string[]; startsAt?: Date; endsOn?: string | null; reader?: string }): string {
   const real = x.changed.filter((k) => k !== "notes");
   const applied = real.length > 0 || x.unmapped.length > 0 || x.closePositions !== "none";
-  const L = [`Hello Karthik,`, ``, `${applied ? "Received and applied" : "Received. Nothing could be changed"}. I understood your email as: ${x.summary}`, ``, `${applied ? "In force" : "Checked"} from ${fmtIst(new Date())} (rules version ${x.version}):`];
+  const later = !!x.startsAt;
+  const head = later
+    ? `Received and scheduled. Nothing changes yet: these changes start ${fmtEtIst(x.startsAt!)}, and until then the current rules (version ${x.version}) stay in force`
+    : applied ? "Received and applied" : "Received. Nothing could be changed";
+  const L = [`Hello Karthik,`, ``, `${head}. I understood your email as: ${x.summary}`];
+  if (x.reader && /backup/i.test(x.reader)) L.push(`(The AI reader was unavailable, so a simpler backup reader read this email. Please check the changes below and resend if anything is wrong.)`);
+  L.push(``, later ? `From ${fmtEtIst(x.startsAt!)}:` : `${applied ? "In force" : "Checked"} from ${fmtIst(new Date())} (rules version ${x.version}):`);
   if (!real.length && !x.unmapped.length && x.closePositions === "none") L.push(`• No numeric rule changed (the values you asked for are already in force, or were held at the hard limits below).`);
   for (const k of real) L.push(`• ${PARAM_LABEL[k] ?? k}: ${show(x.before[k])} → ${show(x.after[k])}`);
   if (x.closePositions !== "none") L.push(`• Selling ${x.closePositions === "all" ? "all open positions" : x.closePositions.join(", ")} now (or at the next US market open if the market is closed).`);
@@ -143,7 +151,8 @@ export function ruleChangeReply(x: { before: Rules; after: Rules; changed: (keyo
     for (const u of x.unmapped) L.push(`• ${u}`);
     L.push(`If any of these would need margin, short selling, a live account, more than 10% in one stock or holding past 3 trading days, it is not done: those are hard limits from the pilot brief.`);
   }
-  L.push(``, `Rules now in force:`);
+  if (x.endsOn) L.push(``, `This is temporary: it lasts to the end of ${fmtDay(x.endsOn)} (US Eastern). After that the values above go back to what they were before your email.`);
+  L.push(``, later ? `Rules that will be in force from then:` : `Rules now in force:`);
   for (const r of rulesLines(x.after)) L.push(`• ${r}`);
   L.push(``, `Dashboard: ${appUrl()}`, ``, `— Anchorline Pilot (automated)`);
   return L.join("\n");

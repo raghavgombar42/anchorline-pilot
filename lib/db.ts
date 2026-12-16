@@ -87,6 +87,23 @@ create table if not exists al_trades (
 create index if not exists al_trades_status on al_trades(status);
 create unique index if not exists al_trades_one_live_per_ticker on al_trades(ticker) where status in ('pending','open','closing');
 
+-- Karthik's changes that start later ("from Thursday") or end ("for today only"): applied by the tick when due.
+-- A second, clearly labelled link to the same announcement, added when the original link stops opening for readers.
+alter table al_trades add column if not exists alt_url text;
+alter table al_trades add column if not exists alt_note text;
+
+create table if not exists al_rule_schedule (
+  id serial primary key,
+  due_at timestamptz not null,
+  changes jsonb not null,
+  close_positions jsonb not null default '"none"',
+  summary text not null,
+  email_id text,
+  kind text not null,
+  done_at timestamptz,
+  applied_version int
+);
+
 create table if not exists al_rules (
   version serial primary key,
   params jsonb not null,

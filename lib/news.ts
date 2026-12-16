@@ -9,6 +9,7 @@ export const SOURCES: Record<string, { label: string; why: string }> = {
   benzinga: { label: "Benzinga (via Alpaca News)", why: "Fast wire coverage of earnings, guidance, deals and analyst actions, already tagged with tickers." },
   globenewswire: { label: "GlobeNewswire (company press releases)", why: "Primary source: the company's own announcement, published at the same time to everyone." },
   prnewswire: { label: "PR Newswire (company press releases)", why: "Primary source: company announcements; the ticker is taken from the (NYSE: XYZ) tag in the text." },
+  businesswire: { label: "Business Wire (company press releases)", why: "Primary source: the third big US press-release wire, so a company's own announcement is caught whichever wire it uses." },
 };
 
 export type Story = { id: string; source: string; headline: string; summary: string; url: string; symbols: string[]; published_at: string };
@@ -20,7 +21,7 @@ const strip = (s: string) =>
 /** "(NYSE: ABC)", "(Nasdaq: XYZ)", "NASDAQ:XYZ" → tickers. */
 export function tickersInText(text: string): string[] {
   const out = new Set<string>();
-  const re = /\b(?:NYSE(?:\s+American)?|NASDAQ|Nasdaq|NasdaqGS|NasdaqGM|NasdaqCM|NYSE Arca|Cboe)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b/g;
+  const re = /\b(?:NYSEAM|NYSE(?:\s+American)?|NASDAQ|Nasdaq|NasdaqGS|NasdaqGM|NasdaqCM|NYSE Arca|Cboe)\s*:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b/g;
   for (const m of text.matchAll(re)) out.add(m[1]);
   return [...out];
 }
@@ -46,6 +47,7 @@ export function parseRss(xml: string, source: string): Story[] {
 const RSS: Record<string, string> = {
   globenewswire: "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/GlobeNewswire%20-%20News%20about%20Public%20Companies",
   prnewswire: "https://www.prnewswire.com/rss/news-releases-list.rss",
+  businesswire: "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeEFtRWA==",
 };
 
 async function rss(source: string): Promise<Story[]> {
@@ -72,8 +74,9 @@ export async function fetchAll(sinceIso: string, skip: string[] = []): Promise<{
     ),
     skip.includes("globenewswire") ? Promise.resolve([]) : rss("globenewswire"),
     skip.includes("prnewswire") ? Promise.resolve([]) : rss("prnewswire"),
+    skip.includes("businesswire") ? Promise.resolve([]) : rss("businesswire"),
   ];
-  const names = ["benzinga", "globenewswire", "prnewswire"];
+  const names = ["benzinga", "globenewswire", "prnewswire", "businesswire"];
   const res = await Promise.allSettled(jobs);
   const stories: Story[] = [];
   res.forEach((r, i) => {

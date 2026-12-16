@@ -7,8 +7,11 @@ import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMa
 import { fetchAll, SOURCES, type Story } from "./news";
 import { buildReport, ruleChangeReply, karthikOtherReply } from "./report";
 import { DEFAULT_RULES, NEW_TRUST, decideEntry, decideExit, deadlineFor, mergeRules, trimAmount, updateTrust, type Rules, type Trust } from "./rules";
-import { et, LIVE_FROM, PILOT_END, PILOT_START } from "./time";
+import { et, etAt, fmtIst, nextDate, LIVE_FROM, PILOT_END, PILOT_START } from "./time";
+import { fallbackReadRuleEmail } from "./rule-fallback";
 import { FAMILIES } from "./families";
+import { checkLink } from "./links";
+import { earningsClash, finnhubOn, fredOn, latestVix, nextEarnings, vixSizing } from "./context";
 
 // The pilot: everything that touches the database, the broker and the mailbox, in one tick.
 // pg_cron calls /api/tick every minute. A lease row stops two ticks overlapping; every order and
@@ -103,6 +106,7 @@ export async function tick(db: Db, now = new Date(), source = "manual"): Promise
   try {
     await step("seed", () => seed(db));
     if (mailConfigured()) await step("inbox", () => processInbox(db));
+    await step("schedule", () => applySchedule(db, now));
     let m: Market | null = null;
     if (alp.alpacaConfigured()) {
       await step("market", async () => {
@@ -349,6 +353,21 @@ async function readNews(db: Db, now: Date, m: Market, deadline = Date.now() + 35
 
 // ------------------------------------------------------------------ entries
 
+/** VIX from FRED, cached 6 h. Without a key: normal size, and the check says why. */
+async function vixNow(db: Db): Promise<{ mult: number; detail: string }> {
+  if (!fredOn()) return { mult: 1, detail: "FRED key not set: VIX not checked, normal size" };
+  const c = await kvGet<{ value: number; date: string }>(db, "vix");
+  if (c && Date.now() - c.at.getTime() < 6 * 3600_000) return vixSizing(c.v);
+  try {
+    const v = await latestVix();
+    await kvSet(db, "vix", v);
+    return vixSizing(v);
+  } catch {
+    return vixSizing(c?.v ?? null);
+  }
+}
+
+
 async function runEntries(db: Db, m: Market, now: Date) {
   await db.q(`update al_signals set status='expired', decision='Expired before a trade was possible' where status='candidate' and expires_at < $1`, [now]);
   const cands = await db.q(`select s.*, st.headline, st.url, st.published_at from al_signals s join al_stories st on st.id = s.story_id where s.status='candidate' and s.direction='long' order by s.confidence desc, s.created_at limit 8`);
@@ -359,6 +378,8 @@ async function runEntries(db: Db, m: Market, now: Date) {
   const ps = await alp.positions();
   const out: string[] = [];
   let enteredThisTick = 0;
+  const sizing = await vixNow(db);
+  const badDomains = (await kvGet<Record<string, string>>(db, "bad_link_domains"))?.v ?? {};
   for (const c of cands) {
     if (enteredThisTick >= 2) break; // spread entries through the day
     const [{ n: entriesToday }] = await db.q(`select count(*)::int n from al_trades where status <> 'cancelled' and coalesce(trade_date, to_char(created_at at time zone 'America/New_York', 'YYYY-MM-DD')) = $1`, [m.etDate]);
@@ -367,12 +388,29 @@ async function runEntries(db: Db, m: Market, now: Date) {
     const [asset, snap] = await Promise.all([alp.asset(c.ticker).catch(() => null), alp.snapshots([c.ticker]).catch(() => ({} as Record<string, alp.Snapshot>))]);
     const held = ps.find((p) => p.symbol === c.ticker);
     const w = trust.get(c.source)?.weight ?? 1;
-    const d = decideEntry({
+    const base = {
       rules, ticker: c.ticker, source: c.source, direction: c.direction, confidence: Number(c.confidence), trustWeight: w, sector: c.sector, eventType: c.event_type,
       equity: +acct.equity, cash: +acct.cash, dayStartEquity: +acct.last_equity, openPositions: Number(openCount), entriesToday: Number(entriesToday),
       heldValue: held ? +held.market_value : 0, alreadyTrading: Number(live) > 0 || !!held, price: snap[c.ticker]?.price ?? null, prevClose: snap[c.ticker]?.prevClose ?? null,
       asset, marketOpen: m.isOpen, nowEtMin: m.etMin, inPilot: m.inPilot, minutesToClose: m.minutesToClose,
-    });
+      sizeMultiplier: sizing.mult, sizeNote: sizing.detail,
+    };
+    let d = decideEntry(base);
+    if (d.ok) {
+      // The network checks run only for a signal that is otherwise ready to buy.
+      const sellBy = deadlineFor(m.etDate, m.tradingDays, rules.max_hold_trading_days);
+      const [linkCheck, earningsCheck] = await Promise.all([
+        checkLink(String(c.url), badDomains),
+        finnhubOn()
+          ? nextEarnings(c.ticker, m.etDate, sellBy).then((e) => earningsClash(e, m.etDate, sellBy)).catch((e) => ({ ok: true, detail: `Finnhub unavailable (${(e as Error).message.slice(0, 60)}): earnings not checked` }))
+          : Promise.resolve(undefined),
+      ]);
+      if (!linkCheck.ok && linkCheck.status && [401, 403, 451].includes(linkCheck.status) && linkCheck.host) {
+        badDomains[linkCheck.host] = `refused readers with HTTP ${linkCheck.status} (${m.etDate})`;
+        await kvSet(db, "bad_link_domains", badDomains);
+      }
+      d = decideEntry({ ...base, linkCheck, earningsCheck });
+    }
     const failed = d.checks.filter((x) => !x.pass);
     // Waiting conditions (pacing, entry window, caps) keep the signal for a later minute; substantive failures reject it.
     const waitOnly = failed.length > 0 && failed.every((x) => ["Entry window", "Daily trade pacing", "Open positions cap", "Market open", "Daily loss brake", "Cash floor kept", "Order size"].includes(x.rule));
@@ -470,16 +508,25 @@ async function processInbox(db: Db) {
     }
     const body = newPart(mail.text);
     const cur = await currentRules(db);
-    const reading = await readRuleEmail(db, cur.rules, mail.subject, body);
+    const today = et().date;
+    let reading = await readRuleEmail(db, cur.rules, mail.subject, body, today);
     if (!reading) {
       const [r] = await db.q(`select count(*)::int n from al_events where type='email_retry' and detail->>'id' = $1`, [mail.messageId]);
-      if (Number(r.n) < 5) {
+      if (Number(r.n) < 15) {
         await db.q(`update al_inbound set kind='retry' where message_id=$1`, [mail.messageId]);
         await log(db, "email_retry", `Couldn't read Karthik's email "${mail.subject.slice(0, 80)}" (AI unavailable); retrying next minute`, { id: mail.messageId });
         continue; // stays unread; retried next tick
       }
-      await db.q(`update al_inbound set kind='unparsed', note='AI unavailable after 5 tries; no rule changed' where message_id=$1`, [mail.messageId]);
-      await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text: `Hello Karthik,\n\nI received your email but could not read it reliably (the AI reader was unavailable after 5 tries), so I have NOT changed any rule. Please resend it, or the owner will apply it by hand.\n\nAnchorline Pilot`, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
+      // ~15 minutes without the AI: the backup reader handles the common, unambiguous phrasings.
+      const fb = fallbackReadRuleEmail(mail.subject, body, cur.rules);
+      if (fb.is_rule_change) {
+        reading = fb;
+        await log(db, "email_fallback", `AI reader down for 15 tries; backup reader used on "${mail.subject.slice(0, 80)}"`, { id: mail.messageId });
+      }
+    }
+    if (!reading) {
+      await db.q(`update al_inbound set kind='unparsed', note='AI unavailable after 15 tries and the backup reader found no rule; no rule changed' where message_id=$1`, [mail.messageId]);
+      await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text: `Hello Karthik,\n\nI received your email but could not read it reliably (the AI reader was unavailable for 15 minutes and the backup reader found no rule I could apply safely), so I have NOT changed any rule. Please resend it, or the owner will apply it by hand.\n\nAnchorline Pilot`, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
       seen.push(K(mail));
       continue;
     }
@@ -489,6 +536,21 @@ async function processInbox(db: Db) {
       await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text: r, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
       await log(db, "email_karthik", `Karthik wrote "${mail.subject.slice(0, 80)}": no rule change found; acknowledged`);
       seen.push(K(mail));
+      continue;
+    }
+    // A change that starts later is stored and applied by the tick on that day; nothing changes now.
+    if (reading.starts && reading.starts !== "now") {
+      const due = etAt(reading.starts, "04:00");
+      const preview = mergeRules(cur.rules, reading.changes);
+      await db.q(`insert into al_rule_schedule (due_at, changes, close_positions, summary, email_id, kind) values ($1,$2::text::jsonb,$3::text::jsonb,$4,$5,'start')`, [due, JSON.stringify(reading.changes), JSON.stringify(reading.close_positions), reading.summary || mail.subject, mail.messageId]);
+      if (reading.ends) await scheduleEnd(db, reading.ends, reading.changes, preview.next, cur.rules, reading.summary || mail.subject, mail.messageId);
+      await db.q(`update al_inbound set kind='rule_change', parsed=$2::text::jsonb where message_id=$1`, [mail.messageId, JSON.stringify(reading)]);
+      const changed = (Object.keys(preview.next) as (keyof Rules)[]).filter((k) => JSON.stringify(preview.next[k]) !== JSON.stringify(cur.rules[k]));
+      const text = ruleChangeReply({ before: cur.rules, after: preview.next, changed, refused: preview.refused, unmapped: reading.unmapped, summary: reading.summary, version: cur.version, closePositions: reading.close_positions, startsAt: due, endsOn: reading.ends, reader: reading.model });
+      await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
+      await log(db, "rule_scheduled", `Karthik's change scheduled for ${fmtIst(due)}: ${reading.summary}`, { changes: reading.changes });
+      seen.push(K(mail));
+      out.push(`scheduled ${reading.starts}`);
       continue;
     }
     const { next, refused } = mergeRules(cur.rules, reading.changes);
@@ -503,7 +565,8 @@ async function processInbox(db: Db) {
     ]);
     if (reading.close_positions !== "none") await kvSet(db, "force_exit", { tickers: reading.close_positions, why: reading.summary || mail.subject });
     await db.q(`update al_inbound set kind='rule_change', parsed=$2::text::jsonb, rules_version=$3 where message_id=$1`, [mail.messageId, JSON.stringify(reading), v.version]);
-    const text = ruleChangeReply({ before: cur.rules, after: next, changed, refused, unmapped: keep, summary: reading.summary, version: Number(v.version), closePositions: reading.close_positions });
+    if (reading.ends) await scheduleEnd(db, reading.ends, reading.changes, next, cur.rules, reading.summary || mail.subject, mail.messageId);
+    const text = ruleChangeReply({ before: cur.rules, after: next, changed, refused, unmapped: keep, summary: reading.summary, version: Number(v.version), closePositions: reading.close_positions, endsOn: reading.ends, reader: reading.model });
     await enqueue(db, { kind: "reply", to: mail.from, subject: re(mail.subject), text, idem: `reply:${mail.messageId}`, inReplyTo: mail.messageId });
     await log(db, "rule_change", `Rules v${v.version} from Karthik's email: ${reading.summary}. Changed: ${changed.join(", ") || "none"}${refused.length ? `; held to hard limits: ${refused.map((r) => r.param).join(", ")}` : ""}`, { changed, refused });
     seen.push(K(mail));
@@ -511,6 +574,31 @@ async function processInbox(db: Db) {
   }
   await finishMail(seen).catch((e) => log(db, "email_error", `Could not mark mail read: ${(e as Error).message.slice(0, 160)}`));
   return { read: mails.length, acted: out };
+}
+
+/** "For today only": after the last day, the changed values go back to what they were before. */
+async function scheduleEnd(db: Db, ends: string, changes: Partial<Rules>, after: Rules, before: Rules, summary: string, emailId: string) {
+  const back: Record<string, unknown> = {};
+  for (const k of Object.keys(changes) as (keyof Rules)[]) if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) back[k] = before[k];
+  if (!Object.keys(back).length) return;
+  await db.q(`insert into al_rule_schedule (due_at, changes, summary, email_id, kind) values ($1,$2::text::jsonb,$3,$4,'end')`, [etAt(nextDate(ends), "04:00"), JSON.stringify(back), `End of: ${summary}`, emailId]);
+}
+
+/** Apply scheduled changes that are due, oldest first, each on top of the rules in force at that moment. */
+async function applySchedule(db: Db, now: Date) {
+  const due = await db.q(`select * from al_rule_schedule where done_at is null and due_at <= $1 order by due_at, id`, [now]);
+  const out: string[] = [];
+  for (const s of due) {
+    const cur = await currentRules(db);
+    const { next, refused } = mergeRules(cur.rules, J(s.changes));
+    const [v] = await db.q(`insert into al_rules (params, origin, email_id, summary, refused) values ($1::text::jsonb, 'scheduled', $2, $3, $4::text::jsonb) returning version`, [JSON.stringify(next), s.email_id, s.summary, JSON.stringify(refused)]);
+    const cp = J(s.close_positions);
+    if (cp && cp !== "none") await kvSet(db, "force_exit", { tickers: cp, why: s.summary });
+    await db.q(`update al_rule_schedule set done_at=$2, applied_version=$3 where id=$1`, [s.id, now, v.version]);
+    await log(db, "rule_change", `Rules v${v.version}: scheduled change now in force (${s.kind === "end" ? "ended" : "started"}): ${s.summary}`, { schedule_id: s.id });
+    out.push(`v${v.version}`);
+  }
+  return out.length ? out.join(", ") : "none due";
 }
 
 /** The mail to mark read; Karthik's mail found in Spam is also moved back to the inbox. */

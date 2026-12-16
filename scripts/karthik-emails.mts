@@ -18,7 +18,7 @@ const E: [string, string][] = [
   ["Price", "Only stocks above $20 a share, and skip anything that already jumped more than 8% today."],
 ];
 for (const [s, b] of E) {
-  const r = await readRuleEmail(null, DEFAULT_RULES, s, b);
+  const r = await readRuleEmail(null, DEFAULT_RULES, s, b, "2026-12-16");
   if (!r) { console.log(`✗ ${s}: AI unavailable`); continue; }
   const m = mergeRules(DEFAULT_RULES, r.changes);
   const changed = Object.keys(r.changes).map((k) => `${k}=${JSON.stringify((m.next as any)[k])}`).join(" ");

@@ -52,3 +52,15 @@ Tested 14 realistic Karthik emails against the live Gemini reader (all parsed as
 
 ## 34. Anand mode, ₹ figures, printable family statement (16 Dec)
 Mr Anand's view shows what his "everything into the hottest story" idea would have done: each session's most confident long idea, all-in from open to close (Alpaca daily bars), next to the S&P 500 and the real portfolio. Never traded. The family view shows ₹ at the ECB reference rate and can be printed or saved as PDF. The 16 Dec daily report states the 15 Dec outage plainly.
+
+## 35. Every buy first opens its news link (16 Dec)
+A link audit of the first eight trades found two news pages that refuse readers (UNH on finanzen.ch, STM on abcbourse.com: HTTP 403 "Access Denied", also in a real browser) and one in Japanese (AMZN). The brief scores a link that doesn't open as zero. Now, before any order, the link is opened like a reader's browser would: it must answer 2xx and be in English (check "News link opens"). A publisher that refuses readers is remembered (kv `bad_link_domains`) and skipped. The three trades already bought keep their original link and get a second, labelled link to the same announcement from a page that opens (CNBC, RTTNews), checked by the same code.
+
+## 36. Scheduled rule changes and a backup email reader (16 Dec)
+"From Thursday…" or "for today only…" used to be applied at once. The reader now returns a start and end date, which code checks (a past, malformed or >30-day date means "now"). A later start is stored in `al_rule_schedule` and applied by the tick at 4:00 am ET that day, on top of whatever rules are then in force; "today only" is undone at 4:00 am ET the next day. The reply says "scheduled, nothing changes yet". If Gemini is down for 15 tries (~15 min), a regex reader handles the common, unambiguous phrasings (per-stock cap, cash, trades a day, pause/resume, sell all, stop-loss, take-profit, hold days, tickers, sectors); its result still passes the hard limits, and the reply says the backup reader was used.
+
+## 37. Fourth source and two optional context feeds (16 Dec)
+Business Wire's RSS (the third big US press-release wire, tickers in "(NYSE: XYZ)" tags) joins Benzinga, GlobeNewswire and PR Newswire. SEC 8-K filings were considered and left out: the live feed lists item numbers, not what happened. Two free APIs can only block or shrink a trade, never start one: Finnhub's earnings calendar (no buy if earnings fall before the sell-by date) and FRED's VIX (half size when VIX ≥ 30). Both switch on when FINNHUB_API_KEY / FRED_API_KEY are set; without them the checks say "not checked".
+
+## 38. Steadier source trust (16 Dec)
+One −4.5% loss cut GlobeNewswire's trust from 1.00 to 0.69, which would have blocked most of its stories on a single result. The prior is now 5 wins / 5 losses and returns move trust more gently, so one loss takes a source to about 0.87, three losses to about 0.73 and six to about 0.58. Weights were recomputed from every closed trade. Ideas for this round came from studying two classmates' builds; no code or text was copied.

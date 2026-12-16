@@ -18,7 +18,7 @@ An AI system that reads public market news and trades Anchorline's $100,000 **Al
 | `/trade/<id>` | anyone | Why this trade: news → AI reading → every rule check → order → outcome |
 | `/weeks` | Karthik | Week-by-week: start→end value, S&P 500 same days, trades, win rate, worst fall, AI cost |
 | `/brief` | Karthik | Pre-market brief: what the news flagged overnight, positions due to be sold |
-| `/sources` | Karthik | Sources followed and why, learned trust, sources considered and not used |
+| `/sources` | Karthik | Four sources followed and why, learned trust, context feeds (link check, Finnhub earnings, FRED VIX), sources considered and not used |
 | `/costs` | Karthik | AI cost by day, purpose and model, in $ and ₹, with named assumptions |
 | `/health` | anyone | Clock, broker, **margin and shorting read back from Alpaca**, feeds, mailbox, recent ticks |
 | `/selftest` | anyone | 22 safety rules run live against the deployed code |

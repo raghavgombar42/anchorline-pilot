@@ -150,7 +150,7 @@ export function mergeRules(current: Rules, change: Partial<Rules>): { next: Rule
 // ------------------------------------------------------------------ entry
 
 /** The news sources the system follows (labels in lib/news.ts). */
-export const SOURCE_KEYS = ["benzinga", "globenewswire", "prnewswire"];
+export const SOURCE_KEYS = ["benzinga", "globenewswire", "prnewswire", "businesswire"];
 
 export type EntryInput = {
   rules: Rules;
@@ -180,6 +180,13 @@ export type EntryInput = {
   inPilot: boolean;
   /** Minutes until today's close. */
   minutesToClose: number;
+  /** Result of opening the news link (lib/links.ts). Omitted = not checked yet. */
+  linkCheck?: { ok: boolean; detail: string };
+  /** Earnings inside the hold (lib/context.ts, Finnhub). Omitted = no key / not checked. */
+  earningsCheck?: { ok: boolean; detail: string };
+  /** Market-stress sizing (lib/context.ts, FRED VIX): 1 normal, 0.5 stressed. */
+  sizeMultiplier?: number;
+  sizeNote?: string;
 };
 
 export type EntryDecision = { ok: boolean; notional: number; effectiveScore: number; checks: Check[] };
@@ -212,9 +219,12 @@ export function decideEntry(x: EntryInput): EntryDecision {
   add("Daily trade pacing", x.entriesToday < r.max_new_trades_per_day, `${x.entriesToday} entries today vs cap ${r.max_new_trades_per_day}`);
   const dayPnl = x.dayStartEquity > 0 ? ((x.equity - x.dayStartEquity) / x.dayStartEquity) * 100 : 0;
   add("Daily loss brake", dayPnl > -r.max_daily_loss_pct, `Today ${dayPnl.toFixed(2)}% vs brake −${r.max_daily_loss_pct}%`);
+  if (x.linkCheck) add("News link opens", x.linkCheck.ok, x.linkCheck.detail);
+  if (x.earningsCheck) add("No earnings before sell-by", x.earningsCheck.ok, x.earningsCheck.detail);
+  if (x.sizeNote) add("Market stress (VIX)", true, x.sizeNote);
 
   // Sizing: the smallest of target size, room under the 10% cap (with a 0.5-point margin for price drift), and cash above the floor.
-  const target = (r.target_position_pct / 100) * x.equity;
+  const target = (r.target_position_pct / 100) * x.equity * (x.sizeMultiplier ?? 1);
   const capRoom = ((r.max_position_pct - 0.5) / 100) * x.equity - x.heldValue;
   const cashRoom = x.cash - (r.min_cash_pct / 100) * x.equity;
   const notional = Math.floor(Math.max(0, Math.min(target, capRoom, cashRoom)));
@@ -280,19 +290,20 @@ export function trimAmount(marketValue: number, equity: number, rules: Rules): n
 // ------------------------------------------------------------------ trust
 
 export type Trust = { alpha: number; beta: number; ema_ret: number; trades: number; wins: number; weight: number };
-export const NEW_TRUST: Trust = { alpha: 2, beta: 2, ema_ret: 0, trades: 0, wins: 0, weight: 1 };
+/** Prior of 5 wins / 5 losses: trust moves with a run of results, not with one trade (one −4.5% loss → about 0.87). */
+export const NEW_TRUST: Trust = { alpha: 5, beta: 5, ema_ret: 0, trades: 0, wins: 0, weight: 1 };
 
 /** Weight from a Beta(win, loss) posterior and an EMA of returns. 1.0 = neutral; a source that keeps losing falls toward 0.3. */
 export function trustWeight(t: Pick<Trust, "alpha" | "beta" | "ema_ret">): number {
   const winRate = t.alpha / (t.alpha + t.beta);
-  const retAdj = clamp(t.ema_ret * 10, -0.4, 0.4); // +2% average return → +0.2
+  const retAdj = clamp(t.ema_ret * 5, -0.3, 0.3); // +2% average return → +0.1
   return round2(clamp(2 * winRate * (1 + retAdj), 0.3, 1.5));
 }
 
 /** Learn from one closed trade. pnlPct is in percent (e.g. 1.8 for +1.8%). */
 export function updateTrust(t: Trust, pnlPct: number): Trust {
   const win = pnlPct > 0;
-  const n = { ...t, alpha: t.alpha + (win ? 1 : 0), beta: t.beta + (win ? 0 : 1), ema_ret: round4(0.3 * (pnlPct / 100) + 0.7 * t.ema_ret), trades: t.trades + 1, wins: t.wins + (win ? 1 : 0) };
+  const n = { ...t, alpha: t.alpha + (win ? 1 : 0), beta: t.beta + (win ? 0 : 1), ema_ret: round4(0.2 * (pnlPct / 100) + 0.8 * t.ema_ret), trades: t.trades + 1, wins: t.wins + (win ? 1 : 0) };
   return { ...n, weight: trustWeight(n) };
 }
 const round4 = (x: number) => Math.round(x * 10000) / 10000;

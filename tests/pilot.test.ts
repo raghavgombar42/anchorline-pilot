@@ -52,6 +52,10 @@ vi.mock("@/lib/news", async (orig) => {
     }),
   };
 });
+vi.mock("@/lib/links", async (orig) => {
+  const real: any = await orig();
+  return { ...real, checkLink: async (url: string) => ({ ok: true, status: 200, host: "example.com", detail: `Opened: HTTP 200 at ${url}` }) };
+});
 vi.mock("@/lib/ai", async (orig) => {
   const real: any = await orig();
   return {
@@ -62,7 +66,9 @@ vi.mock("@/lib/ai", async (orig) => {
       signals: stories.filter((s) => s.symbols.length === 1).map((s) => ({ story_id: s.id, ticker: s.symbols[0], event_type: "guidance_raise", direction: "long", confidence: 0.82, thesis: "Guidance raised on record quarter; should re-rate.", sector: "industrials", model: "fake" })),
     }),
     readRuleEmail: async (_db: any, _cur: any, _subj: string, body: string) =>
-      /5%/.test(body)
+      /Friday only/.test(body)
+        ? { is_rule_change: true, changes: { max_new_trades_per_day: 2 }, close_positions: "none", unmapped: [], summary: "On Friday only, at most 2 new trades", model: "fake", starts: "2026-12-18", ends: "2026-12-18" }
+        : /5%/.test(body)
         ? { is_rule_change: true, changes: { max_position_pct: 5, max_hold_trading_days: 5 }, close_positions: "none", unmapped: ["Avoid Chinese ADRs"], summary: "Cap each stock at 5% and hold up to 5 days; avoid Chinese ADRs", model: "fake" }
         : { is_rule_change: false, changes: {}, close_positions: "none", unmapped: [], summary: "a question", model: "fake" },
   };
@@ -195,6 +201,25 @@ describe("one live-like session", () => {
     expect(reports[0].text).toMatch(/RULES IN FORCE/);
     expect(reports[0].text).toMatch(/Karthik.*v2/);
     expect(sent.filter((m) => /daily report/.test(m.subject)).every((m) => m.to === "squad_1@pg27.mesaschool.co")).toBe(true);
+  });
+  it("schedules 'Friday only' for Friday, applies it then, and reverts it after", async () => {
+    inbox.push({ uid: 3, folder: "INBOX", messageId: "<k2@x>", from: "squad_1@pg27.mesaschool.co", fromName: "Karthik", subject: "Friday", date: "2026-12-17T14:00:00Z", text: "On Friday only, max 2 new trades.", auth: "dkim=pass" });
+    await db.q(`delete from al_kv where k='inbox_checked_at'`);
+    const before = (await db.q(`select max(version)::int v from al_rules`))[0].v;
+    await tick(db, new Date("2026-12-17T14:05:00Z"));
+    expect((await db.q(`select max(version)::int v from al_rules`))[0].v).toBe(before); // nothing changes now
+    const reply = sent.find((m) => m.inReplyTo === "<k2@x>");
+    expect(reply.text).toMatch(/Received and scheduled\. Nothing changes yet/);
+    expect(reply.text).toMatch(/Fri, Dec 18/);
+    expect(reply.text).toMatch(/This is temporary/);
+    await tick(db, new Date("2026-12-18T09:05:00Z")); // 4:05 am ET Friday
+    const fri = (await db.q(`select params, origin from al_rules order by version desc limit 1`))[0];
+    expect(fri.origin).toBe("scheduled");
+    expect((typeof fri.params === "string" ? JSON.parse(fri.params) : fri.params).max_new_trades_per_day).toBe(2);
+    await tick(db, new Date("2026-12-19T09:05:00Z")); // Saturday: Friday-only change ends
+    const sat = (await db.q(`select params from al_rules order by version desc limit 1`))[0];
+    expect((typeof sat.params === "string" ? JSON.parse(sat.params) : sat.params).max_new_trades_per_day).toBe(8);
+    expect((await db.q(`select count(*)::int n from al_rule_schedule where done_at is null`))[0].n).toBe(0);
   });
   it("never touched the mid-term tables in the same database", async () => {
     for (const t of ["events", "kv", "leases", "inbound", "messages", "runs"]) {
