@@ -9,7 +9,7 @@ export const maxDuration = 30;
 
 // A 10-second check: database, clock, broker (paper), mailbox, AI. No secrets, no addresses.
 export async function GET() {
-  const out: Record<string, unknown> = { app: "Anchorline Pilot", time: new Date().toISOString(), commit: process.env.GIT_SHA ?? null, desk_email: process.env.DESK_EMAIL ?? null, reports_to: process.env.REPORT_TO ?? "squad_1@pg27.mesaschool.co" };
+  const out: Record<string, unknown> = { app: "Anchorline Pilot", time: new Date().toISOString(), commit: process.env.GIT_SHA ?? null, desk_email: process.env.DESK_ALIAS || process.env.DESK_EMAIL || null, reports_to: process.env.REPORT_TO ?? "squad_1@pg27.mesaschool.co" };
   let ok = true;
   try {
     const d = await db();

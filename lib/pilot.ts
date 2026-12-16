@@ -3,7 +3,7 @@ import * as alp from "./alpaca";
 import { readRuleEmail, readStories, type Signal } from "./ai";
 import type { Db, Row } from "./db";
 import { J } from "./db";
-import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMail, deskEmail } from "./mail";
+import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMail, deskAddress, deskEmail } from "./mail";
 import { fetchAll, SOURCES, type Story } from "./news";
 import { buildReport, ruleChangeReply, karthikOtherReply } from "./report";
 import { DEFAULT_RULES, NEW_TRUST, decideEntry, decideExit, deadlineFor, mergeRules, trimAmount, updateTrust, type Rules, type Trust } from "./rules";
@@ -450,7 +450,7 @@ async function processInbox(db: Db) {
       if (prev?.kind !== "processing" && prev?.kind !== "retry") seen.push(K(mail));
       if (prev?.kind !== "retry") continue;
     }
-    if (mail.from === deskEmail() || /mailer-daemon|postmaster|no-?reply/i.test(mail.from)) {
+    if (mail.from === deskEmail() || mail.from === deskAddress() || /mailer-daemon|postmaster|no-?reply/i.test(mail.from)) {
       await db.q(`update al_inbound set kind='ignored', note=$2 where message_id=$1`, [mail.messageId, "own mail, bounce or no-reply sender"]);
       seen.push(K(mail));
       continue;

@@ -21,7 +21,7 @@ async function main() {
   if (mailConfigured()) {
     try {
       await imapLogin();
-      ok(`Mailbox ${deskEmail()} — IMAP login works (app password)`);
+      ok(`Mailbox ${deskEmail()}${process.env.DESK_ALIAS ? ` (alias-only mode: ${process.env.DESK_ALIAS})` : ""} — IMAP login works (app password)`);
     } catch (e) {
       bad(`Mailbox IMAP: ${(e as Error).message}`);
     }

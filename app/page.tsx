@@ -37,7 +37,7 @@ export default async function KarthikView() {
   const o = await overview(d);
   const i = await insights(d, o);
   const s = o.stats;
-  const desk = process.env.DESK_EMAIL || "desk address set at go-live";
+  const desk = process.env.DESK_ALIAS || process.env.DESK_EMAIL || "desk address set at go-live";
   return (
     <Reveal className="space-y-6">
       <section id="overview" data-reveal className="hero relative scroll-mt-24 overflow-hidden rounded-[22px] px-6 py-8 text-paper sm:px-10 sm:py-11">

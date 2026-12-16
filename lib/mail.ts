@@ -4,6 +4,21 @@
 
 export const mailConfigured = () => !!(process.env.DESK_EMAIL && process.env.DESK_APP_PASSWORD);
 export const deskEmail = () => String(process.env.DESK_EMAIL ?? "").trim().toLowerCase();
+/**
+ * Optional alias, e.g. name+anchorline@gmail.com. Set it when the desk mailbox is a personal account:
+ * the system then sends from the alias and only ever opens mail addressed to the alias or sent by
+ * Karthik's exact address, so the owner's other email is never read, stored, shown or marked read.
+ */
+export const deskAlias = () => String(process.env.DESK_ALIAS ?? "").trim().toLowerCase();
+/** The address the desk shows, sends from and asks to be replied to. */
+export const deskAddress = () => deskAlias() || deskEmail();
+/** Mail from before go-live (e.g. tests from other builds) is never read. */
+export const MAIL_FLOOR = new Date("2026-12-15T00:00:00Z");
+/** Alias mode: open only mail addressed to the alias or sent by Karthik. No alias: the mailbox is the desk's own, read it all. */
+export function acceptMail(to: string[], from: string, alias: string, karthik: string): boolean {
+  if (!alias) return true;
+  return to.map(normEmail).includes(normEmail(alias)) || normEmail(from) === normEmail(karthik);
+}
 const appPassword = () => String(process.env.DESK_APP_PASSWORD ?? "").replace(/\s+/g, "");
 
 export const normEmail = (e: string) => e.trim().toLowerCase();
@@ -16,8 +31,8 @@ export async function sendMail(m: MailOut): Promise<{ messageId: string }> {
   const t = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: deskEmail(), pass: appPassword() }, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
   try {
     const info = await t.sendMail({
-      from: { name: "Anchorline Pilot", address: deskEmail() },
-      replyTo: deskEmail(),
+      from: { name: "Anchorline Capital desk", address: deskAddress() },
+      replyTo: deskAddress(),
       envelope: { from: deskEmail(), to: m.to },
       to: m.to,
       subject: m.subject,
@@ -63,12 +78,19 @@ export async function fetchUnread(sinceDays = 4, max = 20): Promise<MailIn[]> {
     for (const folder of folders) {
       const lock = await client.getMailboxLock(folder);
       try {
-        const uids = (await client.search({ seen: false, since: new Date(Date.now() - sinceDays * 86400_000) }, { uid: true })) || [];
+        const since = new Date(Math.max(Date.now() - sinceDays * 86400_000, MAIL_FLOOR.getTime()));
+        const karthik = normEmail(process.env.KARTHIK_EMAIL ?? "squad_1@pg27.mesaschool.co");
+        const query: Record<string, unknown> = { seen: false, since };
+        if (deskAlias()) query.or = [{ to: deskAlias() }, { from: karthik }];
+        const uids = (await client.search(query, { uid: true })) || [];
         for (const uid of uids.slice(-max)) {
           const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
           if (!msg || !msg.source) continue;
           const p = await simpleParser(msg.source);
           const from = p.from?.value?.[0];
+          // Second guard on top of the server-side search: in alias mode, anything not to the alias and not from Karthik is skipped unread.
+          const to = [p.to, p.cc].flatMap((x: any) => (Array.isArray(x) ? x : x ? [x] : [])).flatMap((x: any) => x.value ?? []).map((v: any) => normEmail(v.address ?? ""));
+          if (!acceptMail(to, from?.address ?? "", deskAlias(), karthik)) continue;
           out.push({
             uid,
             folder,
