@@ -101,3 +101,19 @@ describe("Business Wire feed parsing", () => {
     expect(parseRss(xml, "businesswire")[0].symbols).toEqual(["BRBS", "MPC"]);
   });
 });
+
+describe("16 Dec loss review fixes", async () => {
+  const { acquisitionSide, cashDealPrice } = await import("@/lib/ai");
+  const base: EntryInput = {
+    rules: DEFAULT_RULES, ticker: "RSVR", source: "prnewswire", direction: "long", confidence: 0.8, trustWeight: 1, sector: "communication", eventType: "acquisition_target",
+    equity: 100_000, cash: 100_000, dayStartEquity: 100_000, openPositions: 0, entriesToday: 0, heldValue: 0, alreadyTrading: false, price: 11.8, prevClose: 10.9,
+    asset: { tradable: true, fractionable: true, status: "active", exchange: "NASDAQ" }, marketOpen: true, nowEtMin: 11 * 60, inPilot: true, minutesToClose: 240,
+  };
+  it("a buyer is not an acquisition target (HRMY)", () => expect(acquisitionSide("acquisition_target", "Harmony Biosciences To Acquire Neurelis, Establishing Commercial Epilepsy Franchise")).toBe("acquirer"));
+  it("a company being bought stays the target (RSVR)", () => expect(acquisitionSide("acquisition_target", "RESERVOIR MEDIA TO BE ACQUIRED BY WESBILD AND RICHMOND HILL FOR $1.2 BILLION")).toBeNull());
+  it("reads the cash price per share", () => expect(cashDealPrice("being acquired for $1.2 billion ($11.75/share in cash), a 55% premium")).toBe(11.75));
+  it("no buy above a cash deal price (RSVR at $11.80 vs $11.75)", () => expect(decideEntry({ ...base, dealPrice: 11.75 }).checks.find((c) => c.rule === "Room to the deal price")?.pass).toBe(false));
+  it("a buy with real room to the deal price is allowed", () => expect(decideEntry({ ...base, price: 10.5, dealPrice: 11.75 }).ok).toBe(true));
+  it("no buys before 10:00 ET (opening volatility)", () => expect(decideEntry({ ...base, price: 10.5, nowEtMin: 9 * 60 + 41 }).checks.find((c) => c.rule === "Entry window")?.pass).toBe(false));
+  it("at most 2 buys per 30 minutes", () => expect(decideEntry({ ...base, price: 10.5, entriesLast30m: 2 }).checks.find((c) => c.rule === "Spread through the day")?.pass).toBe(false));
+});

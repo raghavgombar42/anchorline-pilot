@@ -67,3 +67,9 @@ One −4.5% loss cut GlobeNewswire's trust from 1.00 to 0.69, which would have b
 
 ## 39. A timed-out tick no longer blocks the next two (16 Dec)
 Roughly once an hour a tick hit Vercel's 60-second limit and died holding a 3-minute lock, so two more minutes were skipped (gaps 12:29, 13:20, 14:10, 15:10 UTC). The lock now lasts 58 s, the AI reading step stops at 32 s into the tick, and at most 3 link checks run per tick.
+
+## 40. What the first session's losses taught (16 Dec)
+First live session: 8 buys, 3 closed, all at the stop-loss (WULF −3.1%, ABM −4.6%, HRMY −3.5%), on a day the S&P 500 fell 1.1% (the portfolio fell 0.75%, so it still beat the index). The records show why:
+- All 8 buys were placed 9:40–9:43 am ET, the first minutes of trading, on news released hours before the open. Opening prices swing most, and the news was partly priced in. New trades now start at 10:00 ET (rules v2, owner's change) and at most 2 buys go in per 30 minutes, so one bad minute can't hit every position.
+- HRMY was read as a takeover target, but Harmony was the BUYER ("To Acquire Neurelis"). Code now overrides the model: a story where the company is buying is "acquirer", never a buy signal by itself.
+- RSVR was bought at $11.80 against a $11.75-per-share cash offer: no upside left. A cash takeover target is now bought only if the price is at least the stop-loss % below the offer ("Room to the deal price").

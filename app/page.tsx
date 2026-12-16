@@ -119,7 +119,7 @@ export default async function KarthikView() {
               {o.rulesHistory.map((r) => (
                 <li key={r.version} className="relative">
                   <span className={`absolute -left-[26px] top-1 size-2.5 rounded-full ring-4 ring-paper ${r.origin === "email" || r.origin === "scheduled" ? "bg-brass" : "bg-navy"}`} />
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3"><Pill tone={r.origin === "email" ? "brass" : "quiet"}>v{r.version}</Pill>{r.origin === "email" ? "From Karthik's email" : r.origin === "scheduled" ? "Karthik's scheduled change" : "Pilot start"} · in force since {fmtIst(r.created_at)}</div>
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink-3"><Pill tone={r.origin === "email" ? "brass" : "quiet"}>v{r.version}</Pill>{r.origin === "email" ? "From Karthik's email" : r.origin === "scheduled" ? "Karthik's scheduled change" : r.origin === "owner" ? "Owner's fix after reviewing losses" : "Pilot start"} · in force since {fmtIst(r.created_at)}</div>
                   <div className="mt-1 text-[13.5px] text-ink">{r.summary}</div>
                   {r.refused?.length ? <div className="mt-1 text-[12px] text-warn">Held to hard limits: {r.refused.map((x: { param: string; asked: unknown; applied: unknown }) => `${x.param} (asked ${x.asked}, applied ${x.applied})`).join("; ")}</div> : null}
                 </li>

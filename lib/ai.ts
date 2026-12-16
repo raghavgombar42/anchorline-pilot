@@ -89,7 +89,8 @@ Rules:
 - confidence 0–1: how likely the event is real, material and not yet priced in. Be strict: most stories should be below 0.6. 0.8+ only for unambiguous, large, primary-source facts.
 - thesis: one sentence (max 200 chars) a reviewer can check against the article: the concrete fact + why the price should rise/fall.
 - sector: one of ${SECTORS.join(", ")}.
-- event_type: one of ${EVENT_TYPES.join(", ")}.
+- event_type: one of ${EVENT_TYPES.join(", ")}. "acquisition_target" ONLY when the company whose ticker you chose is the one being bought; if it is the BUYER use "acquirer" (direction "none" unless the story gives numbers showing the deal adds to earnings).
+- A company being bought for a fixed CASH price per share has almost no upside left once it trades near that price: include the per-share cash price in the thesis (e.g. "$11.75/share in cash").
 Return JSON: {"items":[{"id":"<story id>","ticker":"","event_type":"","direction":"long|short|none","confidence":0.0,"sector":"","thesis":""}]} with one item per story.`;
 
 export async function readStories(db: Db | null, stories: Story[], notes: string[] = [], deadline?: number): Promise<{ signals: Signal[]; model: string; ok: boolean; error?: string }> {
@@ -109,11 +110,12 @@ export async function readStories(db: Db | null, stories: Story[], notes: string
     if (!s) continue;
     const ticker = String(it.ticker ?? "").toUpperCase().trim();
     const direction = ["long", "short"].includes(it.direction) ? it.direction : "none";
+    const side = acquisitionSide(String(it.event_type), `${s.headline} ${s.summary}`);
     out.push({
       story_id: s.id,
       ticker: s.symbols.includes(ticker) ? ticker : "", // the model can't invent a ticker the story doesn't name
-      event_type: (EVENT_TYPES as readonly string[]).includes(it.event_type) ? it.event_type : "other",
-      direction: s.symbols.includes(ticker) ? direction : "none",
+      event_type: side ?? ((EVENT_TYPES as readonly string[]).includes(it.event_type) ? it.event_type : "other"),
+      direction: s.symbols.includes(ticker) && !side ? direction : "none",
       confidence: Math.max(0, Math.min(1, Number(it.confidence) || 0)),
       thesis: String(it.thesis ?? "").replace(/\s+/g, " ").slice(0, 240),
       sector: (SECTORS as readonly string[]).includes(it.sector) ? it.sector : "other",
@@ -121,6 +123,21 @@ export async function readStories(db: Db | null, stories: Story[], notes: string
     });
   }
   return { signals: out, model: r.model, ok: true };
+}
+
+/** Code check on the model: a story where the company BUYS another is not an "acquisition_target" (16 Dec: HRMY "To Acquire Neurelis" was mislabelled and lost 3.5%). Returns "acquirer" to override, else null. */
+export function acquisitionSide(eventType: string, text: string): string | null {
+  if (eventType !== "acquisition_target") return null;
+  const beingBought = /\b(to be acquired|be acquired|acquired by|agrees? to be acquired|to be taken private)\b/i.test(text);
+  const buying = /\b(to acquire|acquires|will acquire|announces (the )?acquisition of|completes (the )?acquisition of|agrees? to acquire)\b/i.test(text);
+  return buying && !beingBought ? "acquirer" : null;
+}
+
+/** "$11.75 per share in cash" → 11.75: the cap on a cash takeover target's upside. */
+export function cashDealPrice(text: string): number | null {
+  const m = text.match(/\$\s?(\d{1,4}(?:\.\d{1,2})?)\s*(?:per share|\/share|a share|per common share)[^.]{0,20}?\bcash\b|\bcash\b[^.$]{0,30}\$\s?(\d{1,4}(?:\.\d{1,2})?)\s*(?:per share|\/share|a share)/i);
+  const v = m ? Number(m[1] ?? m[2]) : NaN;
+  return isFinite(v) && v > 0 ? v : null;
 }
 
 /** If every model is down: only the plainest, strongest headline patterns, at modest confidence. */

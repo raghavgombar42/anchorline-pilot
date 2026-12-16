@@ -60,7 +60,7 @@ export const DEFAULT_RULES: Rules = {
   blocked_event_types: [],
   blocked_sources: [],
   trading_paused: false,
-  entry_start_et: "09:40",
+  entry_start_et: "10:00",
   entry_end_et: "15:20",
   notes: [],
 };
@@ -187,6 +187,10 @@ export type EntryInput = {
   /** Market-stress sizing (lib/context.ts, FRED VIX): 1 normal, 0.5 stressed. */
   sizeMultiplier?: number;
   sizeNote?: string;
+  /** Buys placed in the last 30 minutes (spreads entries through the day). */
+  entriesLast30m?: number;
+  /** For a cash takeover target: the per-share deal price, which caps the upside. */
+  dealPrice?: number | null;
 };
 
 export type EntryDecision = { ok: boolean; notional: number; effectiveScore: number; checks: Check[] };
@@ -219,6 +223,11 @@ export function decideEntry(x: EntryInput): EntryDecision {
   add("Daily trade pacing", x.entriesToday < r.max_new_trades_per_day, `${x.entriesToday} entries today vs cap ${r.max_new_trades_per_day}`);
   const dayPnl = x.dayStartEquity > 0 ? ((x.equity - x.dayStartEquity) / x.dayStartEquity) * 100 : 0;
   add("Daily loss brake", dayPnl > -r.max_daily_loss_pct, `Today ${dayPnl.toFixed(2)}% vs brake −${r.max_daily_loss_pct}%`);
+  if (x.entriesLast30m !== undefined) add("Spread through the day", x.entriesLast30m < 2, `${x.entriesLast30m} buys in the last 30 min vs max 2: buying everything in one minute bets on that minute`);
+  if (x.eventType === "acquisition_target" && x.dealPrice && x.price) {
+    const room = ((x.dealPrice - x.price) / x.price) * 100;
+    add("Room to the deal price", room >= r.stop_loss_pct, `Cash offer ${x.dealPrice.toFixed(2)} vs price ${x.price.toFixed(2)}: ${room.toFixed(1)}% upside left vs ${r.stop_loss_pct}% risked`);
+  }
   if (x.linkCheck) add("News link opens", x.linkCheck.ok, x.linkCheck.detail);
   if (x.earningsCheck) add("No earnings before sell-by", x.earningsCheck.ok, x.earningsCheck.detail);
   if (x.sizeNote) add("Market stress (VIX)", true, x.sizeNote);

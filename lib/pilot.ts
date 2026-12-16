@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as alp from "./alpaca";
-import { readRuleEmail, readStories, type Signal } from "./ai";
+import { cashDealPrice, readRuleEmail, readStories, type Signal } from "./ai";
 import type { Db, Row } from "./db";
 import { J } from "./db";
 import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMail, deskAddress, deskEmail } from "./mail";
@@ -370,7 +370,7 @@ async function vixNow(db: Db): Promise<{ mult: number; detail: string }> {
 
 async function runEntries(db: Db, m: Market, now: Date) {
   await db.q(`update al_signals set status='expired', decision='Expired before a trade was possible' where status='candidate' and expires_at < $1`, [now]);
-  const cands = await db.q(`select s.*, st.headline, st.url, st.published_at from al_signals s join al_stories st on st.id = s.story_id where s.status='candidate' and s.direction='long' order by s.confidence desc, s.created_at limit 8`);
+  const cands = await db.q(`select s.*, st.headline, st.summary, st.url, st.published_at from al_signals s join al_stories st on st.id = s.story_id where s.status='candidate' and s.direction='long' order by s.confidence desc, s.created_at limit 8`);
   if (!cands.length) return "no candidates";
   const { version, rules } = await currentRules(db);
   const trust = await trustMap(db);
@@ -396,6 +396,8 @@ async function runEntries(db: Db, m: Market, now: Date) {
       heldValue: held ? +held.market_value : 0, alreadyTrading: Number(live) > 0 || !!held, price: snap[c.ticker]?.price ?? null, prevClose: snap[c.ticker]?.prevClose ?? null,
       asset, marketOpen: m.isOpen, nowEtMin: m.etMin, inPilot: m.inPilot, minutesToClose: m.minutesToClose,
       sizeMultiplier: sizing.mult, sizeNote: sizing.detail,
+      entriesLast30m: Number((await db.q(`select count(*)::int n from al_trades where status <> 'cancelled' and created_at > $1`, [new Date(now.getTime() - 30 * MIN)]))[0].n),
+      dealPrice: cashDealPrice(`${c.headline} ${c.summary ?? ""} ${c.thesis}`),
     };
     let d = decideEntry(base);
     if (d.ok) {
@@ -416,7 +418,7 @@ async function runEntries(db: Db, m: Market, now: Date) {
     }
     const failed = d.checks.filter((x) => !x.pass);
     // Waiting conditions (pacing, entry window, caps) keep the signal for a later minute; substantive failures reject it.
-    const waitOnly = failed.length > 0 && failed.every((x) => ["Entry window", "Daily trade pacing", "Open positions cap", "Market open", "Daily loss brake", "Cash floor kept", "Order size"].includes(x.rule));
+    const waitOnly = failed.length > 0 && failed.every((x) => ["Entry window", "Spread through the day", "Daily trade pacing", "Open positions cap", "Market open", "Daily loss brake", "Cash floor kept", "Order size"].includes(x.rule));
     if (!d.ok) {
       if (!waitOnly) await db.q(`update al_signals set status='rejected', checks=$2::text::jsonb, effective_score=$3, decision=$4 where id=$1`, [c.id, JSON.stringify(d.checks), d.effectiveScore, `Rejected: ${failed.map((x) => x.rule).join(", ")}`]);
       else await db.q(`update al_signals set checks=$2::text::jsonb, effective_score=$3, decision=$4 where id=$1`, [c.id, JSON.stringify(d.checks), d.effectiveScore, `Waiting: ${failed.map((x) => x.rule).join(", ")}`]);
