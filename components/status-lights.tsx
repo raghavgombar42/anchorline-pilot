@@ -1,3 +1,4 @@
+import { J } from "@/lib/db";
 import { db } from "@/lib/server";
 import { aiConfigured } from "@/lib/ai";
 import { mailConfigured } from "@/lib/mail";
@@ -11,7 +12,7 @@ export async function StatusLights() {
   try {
     const d = await db();
     const [t] = await d.q(`select v, at from al_kv where k='last_tick'`);
-    const v = t ? (typeof t.v === "string" ? JSON.parse(t.v) : t.v) : null;
+    const v = t ? J(t.v) : null;
     const age = t ? Math.round((Date.now() - new Date(t.at).getTime()) / 1000) : null;
     lights.push({ label: "Clock", ok: age === null ? null : age < 240, detail: age === null ? "No tick yet" : `Last tick ${age < 90 ? `${age}s` : `${Math.round(age / 60)} min`} ago` });
     const err = (k: string) => (v?.[k] && typeof v[k] === "object" && "error" in v[k] ? String(v[k].error) : null);

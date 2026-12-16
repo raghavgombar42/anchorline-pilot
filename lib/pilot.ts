@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as alp from "./alpaca";
 import { readRuleEmail, readStories, type Signal } from "./ai";
 import type { Db, Row } from "./db";
+import { J } from "./db";
 import { fetchUnread, finishMail, isFromKarthik, mailConfigured, newPart, sendMail, deskEmail } from "./mail";
 import { fetchAll, SOURCES, type Story } from "./news";
 import { buildReport, ruleChangeReply, karthikOtherReply } from "./report";
@@ -23,12 +24,11 @@ export async function log(db: Db, type: string, message: string, detail: Record<
 export async function kvGet<T = any>(db: Db, k: string): Promise<{ v: T; at: Date } | null> {
   const [r] = await db.q(`select v, at from al_kv where k = $1`, [k]);
   if (!r) return null;
-  return { v: typeof r.v === "string" ? JSON.parse(r.v) : r.v, at: new Date(r.at) };
+  return { v: J(r.v), at: new Date(r.at) };
 }
 export async function kvSet(db: Db, k: string, v: unknown) {
   await db.q(`insert into al_kv (k, v, at) values ($1, $2::text::jsonb, now()) on conflict (k) do update set v = excluded.v, at = excluded.at`, [k, JSON.stringify(v)]);
 }
-const J = (x: any) => (typeof x === "string" ? JSON.parse(x) : x);
 
 // ------------------------------------------------------------------ seed + rules
 

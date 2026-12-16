@@ -1,4 +1,5 @@
 import type { Db, Row } from "./db";
+import { J } from "./db";
 import { SOURCES } from "./news";
 import type { Rules } from "./rules";
 import {fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
@@ -6,7 +7,6 @@ import {fmtDay, fmtIst, pct, START_EQUITY, usd, MISSED_DAY_NOTE } from "./time";
 // Plain-language emails. Every number comes from the database / broker; nothing is written by the model.
 
 const appUrl = () => (process.env.APP_URL ?? "https://anchorline-pilot.vercel.app").replace(/\/+$/, "");
-const J = (x: any) => (typeof x === "string" ? JSON.parse(x) : x);
 
 export function rulesLines(r: Rules): string[] {
   const l = [

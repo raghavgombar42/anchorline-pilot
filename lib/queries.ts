@@ -1,11 +1,11 @@
 import type { Db, Row } from "./db";
+import { J } from "./db";
 import { DEFAULT_RULES, type Rules } from "./rules";
 import { et, PILOT_END, PILOT_START, START_EQUITY } from "./time";
 
 // Everything the dashboard reads. Pages only read the database (the tick writes broker state into
 // it every minute), so a page never waits on the broker and never fails because the broker is slow.
 
-const J = (x: any) => (typeof x === "string" ? JSON.parse(x) : x);
 const n = (x: any) => (x == null ? null : Number(x));
 
 export type Overview = Awaited<ReturnType<typeof overview>>;

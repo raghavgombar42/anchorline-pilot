@@ -317,3 +317,14 @@ async function liteDb(dir: string | undefined): Promise<Db> {
   if (dir) await self.q(SCHEMA);
   return self;
 }
+
+/** Parse a jsonb value that may come back as text (PGlite) or already parsed (postgres.js).
+ *  A jsonb string such as an ISO timestamp comes back as a plain JS string: keep it as is. */
+export function J(x: any): any {
+  if (typeof x !== "string") return x;
+  try {
+    return JSON.parse(x);
+  } catch {
+    return x;
+  }
+}
