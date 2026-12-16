@@ -34,7 +34,7 @@ export default async function Brief() {
         <div className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-brass">Pre-market brief</div>
         <h1 className="font-display text-[40px] leading-tight text-navy">Before the {fmtDay(sessionDay)} session</h1>
         <p className="max-w-3xl text-ink-2">
-          {clock?.is_open ? "The US market is open now." : clock ? `The US market opens at ${fmtIst(clock.next_open)} IST.` : ""} The same summary goes out by email at about 7:30 pm IST. AI only read the news below; whether anything is bought is decided by the rule checks at the moment of entry.
+          {clock?.is_open ? "The US market is open now." : clock ? `The US market opens at ${fmtIst(clock.next_open)}.` : ""} The same summary goes out by email at about 7:30 pm IST. AI only read the news below; whether anything is bought is decided by the rule checks at the moment of entry.
         </p>
       </div>
       <div data-reveal className="grid grid-cols-2 gap-3 lg:grid-cols-4">
