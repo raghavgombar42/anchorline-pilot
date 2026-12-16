@@ -24,7 +24,7 @@ async function main() {
   const hj: any = await h.json().catch(() => ({}));
   (h.ok && hj.ok ? ok : bad)(`/api/health ${h.status}: db=${hj.database} clock=${JSON.stringify(hj.clock)} broker=${hj.broker?.status} email=${typeof hj.email === "string" ? hj.email : JSON.stringify(hj.email)} ai=${hj.ai}`);
   const head = execSync("git rev-parse HEAD").toString().trim();
-  (hj.commit === head ? ok : bad)(`Deployed commit ${String(hj.commit).slice(0, 7)} ${hj.commit === head ? "==" : "!="} local HEAD ${head.slice(0, 7)}`);
+  (head.startsWith(String(hj.commit)) ? ok : bad)(`Deployed commit ${String(hj.commit).slice(0, 7)} ${head.startsWith(String(hj.commit)) ? "==" : "!="} local HEAD ${head.slice(0, 7)}`);
   try {
     const remote = execSync("git ls-remote origin refs/heads/main").toString().split(/\s/)[0];
     (remote === head ? ok : bad)(`GitHub main ${remote.slice(0, 7)} ${remote === head ? "==" : "!="} HEAD`);
