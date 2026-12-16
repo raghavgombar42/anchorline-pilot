@@ -88,7 +88,7 @@ export async function tick(db: Db, now = new Date(), source = "manual"): Promise
   TICK_T0.v = Date.now();
   const holder = randomUUID();
   await db.q(`insert into al_leases (name, holder, until) values ('tick', null, $1) on conflict do nothing`, [new Date(now.getTime() - 1000)]);
-  const got = await db.q(`update al_leases set holder = $1, until = $2 where name = 'tick' and until < $3 returning holder`, [holder, new Date(now.getTime() + 3 * MIN), now]);
+  const got = await db.q(`update al_leases set holder = $1, until = $2 where name = 'tick' and until < $3 returning holder`, [holder, new Date(now.getTime() + 58_000), now] /* Vercel stops a tick at 60 s, so a dead tick frees the next minute's tick */);
   if (!got.length) return { skipped: "another tick is running" };
   const rep: Record<string, unknown> = {};
   const step = async (name: string, fn: () => Promise<unknown>) => {
@@ -119,7 +119,7 @@ export async function tick(db: Db, now = new Date(), source = "manual"): Promise
         await step("portfolio", () => refreshPortfolio(db, now));
         if (mk.isOpen) await step("exits", () => runExits(db, mk));
         await step("news", () => pullNews(db, now));
-        await step("read", () => readNews(db, now, mk, TICK_T0.v + 38_000));
+        await step("read", () => readNews(db, now, mk, TICK_T0.v + 32_000));
         if (mk.isOpen && mk.inPilot) await step("entries", () => runEntries(db, mk, now));
         await step("report", () => maybeReport(db, mk, now));
       }
@@ -380,7 +380,9 @@ async function runEntries(db: Db, m: Market, now: Date) {
   let enteredThisTick = 0;
   const sizing = await vixNow(db);
   const badDomains = (await kvGet<Record<string, string>>(db, "bad_link_domains"))?.v ?? {};
+  let linkChecks = 0;
   for (const c of cands) {
+    if (linkChecks >= 3) break; // each check can take 8 s; the rest wait for the next minute
     if (enteredThisTick >= 2) break; // spread entries through the day
     const [{ n: entriesToday }] = await db.q(`select count(*)::int n from al_trades where status <> 'cancelled' and coalesce(trade_date, to_char(created_at at time zone 'America/New_York', 'YYYY-MM-DD')) = $1`, [m.etDate]);
     const [{ n: openCount }] = await db.q(`select count(*)::int n from al_trades where status in ('pending','open','closing')`);
@@ -397,6 +399,7 @@ async function runEntries(db: Db, m: Market, now: Date) {
     };
     let d = decideEntry(base);
     if (d.ok) {
+      linkChecks++;
       // The network checks run only for a signal that is otherwise ready to buy.
       const sellBy = deadlineFor(m.etDate, m.tradingDays, rules.max_hold_trading_days);
       const [linkCheck, earningsCheck] = await Promise.all([

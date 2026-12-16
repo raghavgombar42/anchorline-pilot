@@ -64,3 +64,6 @@ Business Wire's RSS (the third big US press-release wire, tickers in "(NYSE: XYZ
 
 ## 38. Steadier source trust (16 Dec)
 One −4.5% loss cut GlobeNewswire's trust from 1.00 to 0.69, which would have blocked most of its stories on a single result. The prior is now 5 wins / 5 losses and returns move trust more gently, so one loss takes a source to about 0.87, three losses to about 0.73 and six to about 0.58. Weights were recomputed from every closed trade. Ideas for this round came from studying two classmates' builds; no code or text was copied.
+
+## 39. A timed-out tick no longer blocks the next two (16 Dec)
+Roughly once an hour a tick hit Vercel's 60-second limit and died holding a 3-minute lock, so two more minutes were skipped (gaps 12:29, 13:20, 14:10, 15:10 UTC). The lock now lasts 58 s, the AI reading step stops at 32 s into the tick, and at most 3 link checks run per tick.
