@@ -1,3 +1,4 @@
+// Live check of the rule-email reader: 14 realistic Karthik emails through Gemini and the code rails. Sends nothing. Run: npm run karthik-emails
 import { readRuleEmail } from "../lib/ai";
 import { DEFAULT_RULES, mergeRules } from "../lib/rules";
 const E: [string, string][] = [

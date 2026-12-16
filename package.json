@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check-keys": "tsx --env-file=.env.local scripts/check-keys.ts",
     "setup-db": "tsx --env-file=.env.local scripts/setup-db.ts",
-    "selftest": "tsx --env-file=.env.local scripts/live-selftest.ts"
+    "selftest": "tsx --env-file=.env.local scripts/live-selftest.ts",
+    "karthik-emails": "tsx --env-file=.env.local scripts/karthik-emails.mts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
